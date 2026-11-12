@@ -24,6 +24,22 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// hspPiecesCpp
+List hspPiecesCpp(CharacterVector seq_q, CharacterVector seq_b, NumericVector beg_q, NumericVector beg_b, NumericVector end_b, NumericVector dir);
+RcppExport SEXP _pannagram_hspPiecesCpp(SEXP seq_qSEXP, SEXP seq_bSEXP, SEXP beg_qSEXP, SEXP beg_bSEXP, SEXP end_bSEXP, SEXP dirSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< CharacterVector >::type seq_q(seq_qSEXP);
+    Rcpp::traits::input_parameter< CharacterVector >::type seq_b(seq_bSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type beg_q(beg_qSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type beg_b(beg_bSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type end_b(end_bSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type dir(dirSEXP);
+    rcpp_result_gen = Rcpp::wrap(hspPiecesCpp(seq_q, seq_b, beg_q, beg_b, end_b, dir));
+    return rcpp_result_gen;
+END_RCPP
+}
 // repeatScoreVecCpp
 NumericVector repeatScoreVecCpp(CharacterVector s, int wsize, int dup_cutoff);
 RcppExport SEXP _pannagram_repeatScoreVecCpp(SEXP sSEXP, SEXP wsizeSEXP, SEXP dup_cutoffSEXP) {
@@ -40,6 +56,7 @@ END_RCPP
 
 static const R_CallMethodDef CallEntries[] = {
     {"_pannagram_dotHitsCpp", (DL_FUNC) &_pannagram_dotHitsCpp, 4},
+    {"_pannagram_hspPiecesCpp", (DL_FUNC) &_pannagram_hspPiecesCpp, 6},
     {"_pannagram_repeatScoreVecCpp", (DL_FUNC) &_pannagram_repeatScoreVecCpp, 3},
     {NULL, NULL, 0}
 };
