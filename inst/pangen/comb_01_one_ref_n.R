@@ -185,22 +185,17 @@ loop.function <- function(s.comb,
     pokaz('Base len', base.len, file=file.log.loop, echo=echo.loop)
     # saveRDS(x, 'tmp.rds')
 
-    # Get query coordinates in base order
-    x.corr = getCorresp2BaseSign(x, base.len)
+    # Get query coordinates in base order, as intervals
+    ivl.corr = getCorresp2BaseIvl(x)
+    if(ivlHasDup(ivl.corr, signed = TRUE)) stop('DUPLICSTIONS')
 
-    # anyDuplicated short-circuits and avoids allocating the full duplicated() logical over
-    # x.corr (length base.len, up to ~62M); only recompute the count on the (rare) error path.
-    x.corr.nz = x.corr[x.corr != 0]
-    if(anyDuplicated(x.corr.nz) > 0) stop('DUPLICSTIONS', sum(duplicated(x.corr.nz)))
-    rmSafe(x.corr.nz)
-
-    # Write into file as an interval table (h5VecWrite is idempotent)
-    h5VecWrite(file.comb, acc, x.corr)
+    # Write into file (idempotent)
+    h5IvlWrite(file.comb, acc, ivl.corr, base.len)
 
     # ---- Checkpoint marker: accession fully written ----
     markDone(acc.id, file=file.log.loop, echo=echo.loop)
 
-    rmSafe(x.corr)
+    rmSafe(ivl.corr)
     rmSafe(x)
     rmSafe(v)
     rmSafe(idx.tmp.acc)
@@ -212,7 +207,7 @@ loop.function <- function(s.comb,
     h5write(base.acc.ref, file.comb, v.ref.name)
   })
   h5PanLenSet(file.comb, base.len)
-  h5VecWrite(file.comb, base.acc.ref, 1:base.len)
+  h5IvlWrite(file.comb, base.acc.ref, ivlFromPieces(1, base.len, 1), base.len)
 
   H5close()
 

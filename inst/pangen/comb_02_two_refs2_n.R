@@ -143,17 +143,25 @@ loop.function <- function(s.comb,
   pokaz(file.comb0, file=file.log.loop, echo=echo.loop)
   pokaz(file.comb1, file=file.log.loop, echo=echo.loop)
 
-  # Get the corresponsing function between two references
-
-  # The pangenome length now comes from the dataset attribute, not from its dim
-  v.ref0  <- h5VecRead(file.comb0, ref0)
-  len.aln <- length(v.ref0)
+  # Get the corresponsing function between two references: ref0 -> ref1
+  # f01: segments over ref0 positions (a) with the signed ref1 position (b)
+  # at their first position; along a segment both grow by 1
+  len.aln = h5AccLen(file.comb0, ref0)
   h5PanLenSet(file.res, len.aln)
 
-  f01 <- cbind(v.ref0, h5VecRead(file.comb0, ref1, len.aln))
-  rmSafe(v.ref0)
-  f01 = f01[f01[,1] != 0,,drop=F]
-  f01 = f01[f01[,2] != 0,,drop=F]
+  ivl.ref0 = h5IvlRead(file.comb0, ref0)
+  ivl.ref1 = h5IvlRead(file.comb0, ref1)
+  x = rangesOverlap(as.numeric(ivl.ref0$pan.beg), ivlPanEnd(ivl.ref0),
+                    as.numeric(ivl.ref1$pan.beg), ivlPanEnd(ivl.ref1))
+  f01 = data.frame(a.beg = ivlVBeg(ivl.ref0)[x$i.q] + (x$beg - ivl.ref0$pan.beg[x$i.q]),
+                   b.beg = ivlVBeg(ivl.ref1)[x$i.t] + (x$beg - ivl.ref1$pan.beg[x$i.t]),
+                   len = x$end - x$beg + 1)
+  f01 = f01[order(f01$a.beg),,drop=F]
+  if(any(f01$a.beg <= 0)) stop('Reference positions should be positive')
+  r.f01 = rangesMerge(f01$a.beg, f01$a.beg + f01$len - 1)
+  rmSafe(ivl.ref0)
+  rmSafe(ivl.ref1)
+  rmSafe(x)
 
   # Get accessions to combine
   groups0 = h5ls(file.comb0)
@@ -178,27 +186,32 @@ loop.function <- function(s.comb,
     s = paste0('/',gr.accs.e, acc)
 
     # Data from the main reference
-    v0 = h5VecRead(file.comb0, acc, len.aln)
-    v1 = h5VecRead(file.comb1, acc)
-    v.final = v0
-    v.final[f01[,1]] = 0
+    ivl0 = h5IvlRead(file.comb0, acc)
+    ivl1 = h5IvlRead(file.comb1, acc)
 
-    v0 = v0[f01[,1]]
-    v1 =  v1[abs(f01[,2])] * sign(f01[,2])
-    v0[v1 != v0] = 0
-    v.final[f01[,1]] = v0
+    # Values from the second reference, through f01 (b < 0 - opposite direction)
+    pieces1 = ivlPull(ivl1, f01$a.beg, f01$len, abs(f01$b.beg), sign(f01$b.beg))
+    # Values from the main reference in the same positions
+    pieces0 = ivlRestrict(ivl0, r.f01)
+    # Keep only positions where both references agree
+    pieces.same = piecesEqual(pieces0[,c('pan.beg', 'len', 'v.beg')], pieces1)
 
-    nz = v.final[v.final != 0]
-    if(anyDuplicated(nz) > 0){
-      dup.value = unique(nz[duplicated(nz)])
-      v.final[v.final %in% dup.value] <- 0
-      pokaz('Number of duplicated', length(dup.value), file=file.log.loop, echo=echo.loop)
+    ivl.final = ivlCut(ivl0, r.f01, blocks = FALSE)
+    ivl.final = ivlFromPieces(c(ivl.final$pan.beg, pieces.same$pan.beg),
+                              c(ivl.final$len, pieces.same$len),
+                              c(ivlVBeg(ivl.final), pieces.same$v.beg), blocks = FALSE)
+
+    n.dup = nrow(ivlDupRanges(ivl.final, signed = TRUE))
+    if(n.dup > 0){
+      ivl.final = ivlRemoveDup(ivl.final, signed = TRUE, blocks = FALSE)
+      pokaz('Number of duplicated ranges', n.dup, file=file.log.loop, echo=echo.loop)
     }
+    ivl.final = ivlNormalize(ivl.final)
 
-    pokaz('Length of saved vector', length(v.final), file=file.log.loop, echo=echo.loop)
+    pokaz('Number of saved intervals', nrow(ivl.final), file=file.log.loop, echo=echo.loop)
 
-    # Write into file as an interval table (h5VecWrite is idempotent)
-    h5VecWrite(file.res, acc, v.final)
+    # Write into file (idempotent)
+    h5IvlWrite(file.res, acc, ivl.final, len.aln)
 
     # ---- Checkpoint marker: accession fully written ----
     markDone(acc.id, file=file.log.loop, echo=echo.loop)
@@ -210,18 +223,14 @@ loop.function <- function(s.comb,
   # dedicated checkpoint marker prevents double-counting if a resume re-enters here.
   trust.id <- paste0(s.comb.id, '_trust')
   if(!(trust.id %in% done.set)){
-    suppressMessages({
+    if(v.idx.trust %in% h5ls(file.res)$name) {
+      idx.trust = h5CntRead(file.res, v.idx.trust)
+    } else {
+      idx.trust = data.frame(beg = numeric(0), end = numeric(0), cnt = numeric(0))
+    }
+    idx.trust = cntAddRanges(idx.trust, r.f01)
+    h5CntWrite(file.res, v.idx.trust, idx.trust, len.aln)
 
-      if(v.idx.trust %in% h5ls(file.res)$name) {
-        idx.trust = h5read(file.res, v.idx.trust)
-      } else {
-        idx.trust = rep(0, len.aln)
-      }
-
-      idx.trust[f01[,1]] = idx.trust[f01[,1]] + 1
-      h5write(idx.trust, file.res, v.idx.trust)
-
-    })
     markDone(trust.id, file=file.log.loop, echo=echo.loop)
   }
 
@@ -253,6 +262,7 @@ if(num.cores == 1){
   # Set the number of cores for parallel processing
   myCluster <- makeCluster(num.cores, type = "PSOCK")
   registerDoParallel(myCluster)
+  parallel::clusterEvalQ(myCluster, source(system.file("utils/interval_func.R", package = "pannagram")))
 
   # Assign a stable worker id (1..N) to each worker -> bounded, reused file names
   parallel::clusterApply(myCluster, seq_len(num.cores),

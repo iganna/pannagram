@@ -118,87 +118,74 @@ loop.function <- function(s.comb,
       h5createGroup(file.comb.out, gr.accs.e)
   }
   
-  idx.trust = h5read(file.comb.in, v.idx.trust)
-  idx.trust = idx.trust != 0
+  # Trusted positions, as ranges
+  idx.trust = h5CntRead(file.comb.in, v.idx.trust)
+  r.trust = rangesMerge(idx.trust$beg, idx.trust$end)
   groups = h5ls(file.comb.in)
   accessions = groups$name[groups$group == gr.accs.b]
   accessions = intersect(accessions, accessions.specified)
   
   # ---- Cleanup ----
   pokaz('Cleanup..', file=file.log.loop, echo=echo.loop)
-  idx.nonzero = 0
+  r.nonzero = data.frame(beg = numeric(0), end = numeric(0))
   for(acc in accessions){
     
     pokaz('Accession cleanup', acc, file=file.log.loop, echo=echo.loop)
     
-    v = h5VecRead(file.comb.in, acc)
-    v = v[idx.trust]
-    
-    v.init = v
-
     clean.id = paste0(s.comb.id, '_clean_', acc)
     if(!(clean.id %in% done.set)){
-      # Define blocks
+      
+      ivl = h5IvlRead(file.comb.in, acc)
+      ivl.init = ivlCompress(ivl, r.trust)
+      
+      # Remove short blocks; twice, because neighbours can merge after the first round
       for(i in 1:2){
-        v = v.init
+        if(nrow(ivl.init) == 0) break
         
-        v.idx = 1:length(v)
+        # Blocks: number of positions and the span in the pangenome
+        b.len = tapply(ivl.init$len, ivl.init$block, sum)
+        b.beg = tapply(ivl.init$pan.beg, ivl.init$block, min)
+        b.end = tapply(ivlPanEnd(ivl.init), ivl.init$block, max)
         
-        v.idx = v.idx[v != 0]
-        v = v[v != 0]
-        v.r = rank(abs(v))
-        v.r[v < 0] = v.r[v < 0] * (-1)
-        v.b = findRuns(v.r)
+        idx.remove = b.len <= min.block.len
+        if(sum(idx.remove) == 0) break
         
-        v.b$v.beg = v[v.b$beg]
-        v.b$v.end = v[v.b$end]
-        
-        v.b$i.beg = v.idx[v.b$beg]
-        v.b$i.end = v.idx[v.b$end]
-        
-        v.b.remove = v.b[v.b$len <= min.block.len,]
-        if(nrow(v.b.remove) == 0) break
-        idx.rm = sequence(v.b.remove$i.end - v.b.remove$i.beg + 1L,
-                          from = v.b.remove$i.beg)
-        v.init[idx.rm] = 0
+        ivl.init = ivlCut(ivl.init, data.frame(beg = b.beg[idx.remove], end = b.end[idx.remove]))
       }
       
-      h5VecWrite(file.comb.out, acc, v.init)
+      h5IvlWrite(file.comb.out, acc, ivl.init, rangesLen(r.trust))
 
       markDone(clean.id, file=file.log.loop, echo=echo.loop)
     } else {
-      # Cleaning was done in a prior run: read the CLEANED vector back from the
-      # output (already trust-subset + cleaned) so idx.nonzero -- the survive-mask
-      # for the whole combination -- is built from cleaned, not raw, data on resume.
-      v.init = h5VecRead(file.comb.out, acc)
+      # Cleaning was done in a prior run: read the CLEANED table back from the
+      # output, so the survive-mask for the whole combination is built from
+      # cleaned, not raw, data on resume.
+      ivl.init = h5IvlRead(file.comb.out, acc)
     }
 
-    idx.nonzero = idx.nonzero + (abs(v.init) > 0) * 1
+    r.nonzero = rangesMerge(c(r.nonzero$beg, ivl.init$pan.beg), 
+                            c(r.nonzero$end, ivlPanEnd(ivl.init)))
   }
   
   # ---- Remove zeros ----
   pokaz('Remove zeros..', file=file.log.loop, echo=echo.loop)
-  idx.nonzero = idx.nonzero > 0
-  # pokaz(length(idx.nonzero), sum(idx.nonzero))
-  
   
   for(acc in accessions){
     pokaz('Accession', acc, file=file.log.loop, echo=echo.loop)
     
     zero.id = paste0(s.comb.id, '_zero_', acc)
     if(!(zero.id %in% done.set)) {
-      v = h5VecRead(file.comb.out, acc)
-
-      v = v[idx.nonzero]
+      ivl = h5IvlRead(file.comb.out, acc)
+      ivl = ivlCompress(ivl, r.nonzero)
 
       # Rewrite (idempotent)
-      h5VecWrite(file.comb.out, acc, v)
+      h5IvlWrite(file.comb.out, acc, ivl, rangesLen(r.nonzero))
       markDone(zero.id, file=file.log.loop, echo=echo.loop)
     }
   }
   
   # Canonical pangenome length of the output file
-  h5PanLenSet(file.comb.out, sum(idx.nonzero))
+  h5PanLenSet(file.comb.out, rangesLen(r.nonzero))
 
   # ---- Breaks ----
   pokaz('Find breaks..', file=file.log.loop, echo=echo.loop)
@@ -209,27 +196,9 @@ loop.function <- function(s.comb,
   for(acc in accessions){
     pokaz('Accession', acc, file=file.log.loop, echo=echo.loop)
     
-    ivl.acc = h5IvlRead(file.comb.out, acc)          # blocks come with the table
-    v = ivlToVec(ivl.acc, h5AccLen(file.comb.out, acc))
-    v.idx = 1:length(v)
-    v.idx = v.idx[v != 0]
-    v = v[v != 0]
+    ivl.acc = h5IvlRead(file.comb.out, acc)
+    df = ivlBreaks(ivl.acc)
     
-    # Blocks are no longer recomputed and stored separately: `ivl.acc$block` already
-    # holds them. Only EQUALITY of block ids is used below, so the numbering
-    # (pangenome order here vs accession-coordinate order in the legacy code) is
-    # irrelevant; the grouping is identical.
-
-    # Find breaks
-    i.br.acc = which(abs(diff(v)) != 1)
-    if(length(i.br.acc) == 0) next
-    
-    df = data.frame(val.beg = v[i.br.acc],
-                    val.end = v[i.br.acc+1],
-                    idx.beg = v.idx[i.br.acc],
-                    idx.end = v.idx[i.br.acc+1])
-    
-    df = df[ivlBlockAt(ivl.acc, abs(df$val.beg)) == ivlBlockAt(ivl.acc, abs(df$val.end)),]
     # All jumps are between blocks: this accession contributes no breaks
     if(nrow(df) == 0) next
     
