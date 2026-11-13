@@ -212,20 +212,18 @@ for(s.comb in pref.combinations){
     
     acc <- accessions[i]
     
-    # One interval table replaces both the /accs vector and the /blocks vector:
-    # `ivlBlockAt` answers the former `b.acc[abs(...)]` lookup by binary search.
+    # One interval table replaces both the /accs vector and the /blocks vector
     ivl.acc <- h5IvlRead(file.comb, acc)
-    x.acc   <- ivlToVec(ivl.acc, h5AccLen(file.comb, acc))
     
-    x.beg <- fillPrev(x.acc)[idx.beg]
-    x.end <- fillNext(x.acc)[idx.end]
+    x.beg <- ivlPrevAt(ivl.acc, idx.beg)
+    x.end <- ivlNextAt(ivl.acc, idx.end)
     
     idx.no.zero <- (x.beg != 0L) & (x.end != 0L)
     
     if (any(idx.no.zero)) {
       idx.no.zero[idx.no.zero] <-
-        ivlBlockAt(ivl.acc, abs(x.beg[idx.no.zero])) ==
-        ivlBlockAt(ivl.acc, abs(x.end[idx.no.zero]))
+        ivlBlockAtLast(ivl.acc, abs(x.beg[idx.no.zero])) ==
+        ivlBlockAtLast(ivl.acc, abs(x.end[idx.no.zero]))
     }
     
     x.beg[!idx.no.zero] <- 0L

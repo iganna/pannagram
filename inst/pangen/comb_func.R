@@ -40,21 +40,18 @@ mergeOverlaps <- function(breaks){
   breaks <- breaks[order(breaks$idx.beg), ]
   
   
-  # Merge overlaps
-  n = 0
-  while (n != nrow(breaks)) {
-    n = nrow(breaks)
-    
-    idx_full_cover = which(breaks$idx.beg[-1] <= breaks$idx.end[-nrow(breaks)])
-    idx_full_cover = setdiff(idx_full_cover, idx_full_cover + 1)
-    
-    if (length(idx_full_cover) == 0) break
-    
-    breaks$cnt[idx_full_cover] = breaks$cnt[idx_full_cover] + breaks$cnt[idx_full_cover + 1]
-    breaks$idx.end[idx_full_cover] = pmax(breaks$idx.end[idx_full_cover], breaks$idx.end[idx_full_cover + 1])
-    
-    breaks = breaks[-(idx_full_cover + 1), ]
-  }
+  # Merge overlaps: rows are sorted by idx.beg, so a row joins the current group
+  # when it begins not later than the furthest end seen so far (one pass instead
+  # of the iterative pairwise merging; the groups are the same)
+  idx.end.max = cummax(breaks$idx.end)
+  idx.new = c(TRUE, breaks$idx.beg[-1] > idx.end.max[-nrow(breaks)])
+  gr = cumsum(idx.new)
+  idx.last = c(which(idx.new)[-1] - 1, nrow(breaks))
+  
+  cnt.gr = rowsum(breaks$cnt, gr, reorder = FALSE)[,1]
+  breaks = breaks[idx.new,]
+  breaks$cnt = as.numeric(cnt.gr)
+  breaks$idx.end = idx.end.max[idx.last]
   
   if(is.unsorted(breaks$idx.beg)) stop('Chrckpoint sorted 1')
   if(is.unsorted(breaks$idx.end)) stop('Chrckpoint sorted 2')
@@ -121,26 +118,20 @@ mergeOverlapsTolerance <- function(breaks,
   if (any(breaks$cnt < 0)) stop('Checkpoint2')
   
   
-  # Merge overlaps
-  n = 0
-  while (n != nrow(breaks)) {
-    n = nrow(breaks)
-    
-    idx_full_cover = which(breaks$idx.beg[-1] <= breaks$idx.end[-nrow(breaks)])
-    idx_full_cover = setdiff(idx_full_cover, idx_full_cover + 1)
-    
-    if (length(idx_full_cover) == 0) break
-    
-    breaks$cnt[idx_full_cover] = breaks$cnt[idx_full_cover] + breaks$cnt[idx_full_cover + 1]
-    
-    breaks$idx.end[idx_full_cover] = pmax(breaks$idx.end[idx_full_cover], 
-                                          breaks$idx.end[idx_full_cover + 1])
-    
-    breaks$len.acc[idx_full_cover] = pmax(breaks$len.acc[idx_full_cover],
-                                          breaks$len.acc[idx_full_cover + 1])
-    
-    breaks = breaks[-(idx_full_cover + 1), ]
-  }
+  # Merge overlaps: rows are sorted by idx.beg, so a row joins the current group
+  # when it begins not later than the furthest end seen so far (one pass instead
+  # of the iterative pairwise merging; the groups are the same)
+  idx.end.max = cummax(breaks$idx.end)
+  idx.new = c(TRUE, breaks$idx.beg[-1] > idx.end.max[-nrow(breaks)])
+  gr = cumsum(idx.new)
+  idx.last = c(which(idx.new)[-1] - 1, nrow(breaks))
+  
+  cnt.gr = rowsum(breaks$cnt, gr, reorder = FALSE)[,1]
+  len.acc.gr = sapply(split(breaks$len.acc, gr), max)
+  breaks = breaks[idx.new,]
+  breaks$cnt = as.numeric(cnt.gr)
+  breaks$idx.end = idx.end.max[idx.last]
+  breaks$len.acc = unname(len.acc.gr)
   
   # ---- Representative length per (merged) interval ----
   # Assign every original row to the interval that swallowed it, drop the small
@@ -149,11 +140,29 @@ mergeOverlapsTolerance <- function(breaks,
   # a ragged one it ignores the single longest outlier.
   k = findInterval(breaks.rows$idx.beg, breaks$idx.beg)
   k[k < 1] = 1
-  grp = split(breaks.rows$len.acc, k)
-  rep.len = vapply(grp, function(v){
-    v = v[v >= 0.5 * max(v)]
-    stats::median(v)
-  }, numeric(1))
+  # Median per group with one sort (the same values as median() in every group).
+  # For integer lengths (a+b)/2 is exactly what median() gives; otherwise median() itself.
+  if(all(breaks.rows$len.acc == round(breaks.rows$len.acc))){
+    idx.ord = order(k, breaks.rows$len.acc)
+    k.ord = k[idx.ord]
+    len.ord = breaks.rows$len.acc[idx.ord]
+    idx.last = c(k.ord[-1] != k.ord[-length(k.ord)], TRUE)
+    len.max = rep(len.ord[idx.last], tabulate(cumsum(c(TRUE, idx.last[-length(idx.last)]))))
+    idx.keep = len.ord >= 0.5 * len.max
+    k.ord = k.ord[idx.keep]
+    len.ord = as.numeric(len.ord[idx.keep])
+    gr.first = which(c(TRUE, k.ord[-1] != k.ord[-length(k.ord)]))
+    gr.n = diff(c(gr.first, length(k.ord) + 1))
+    i.mid = gr.first + (gr.n - 1) %/% 2
+    rep.len = ifelse(gr.n %% 2 == 1, len.ord[i.mid], (len.ord[i.mid] + len.ord[i.mid + (gr.n %% 2 == 0)]) / 2)
+    names(rep.len) = k.ord[gr.first]
+  } else {
+    grp = split(breaks.rows$len.acc, k)
+    rep.len = vapply(grp, function(v){
+      v = v[v >= 0.5 * max(v)]
+      stats::median(v)
+    }, numeric(1))
+  }
   breaks$len.rep = breaks$len.acc
   pos = as.integer(names(rep.len))
   ok = pos >= 1 & pos <= nrow(breaks)
@@ -167,10 +176,12 @@ mergeOverlapsTolerance <- function(breaks,
   acc.sets = vector('list', nrow(breaks))
   if (has.acc) {
     rows.by = split(seq_len(nrow(breaks.rows)), k)
-    for (nm in names(rows.by)) {
-      pp = as.integer(nm)
+    # By the index, not by the name: a lookup by name scans the whole list
+    gr.names = as.integer(names(rows.by))
+    for (i.gr in seq_along(rows.by)) {
+      pp = gr.names[i.gr]
       if (pp < 1 || pp > nrow(breaks)) next
-      rr = rows.by[[nm]]
+      rr = rows.by[[i.gr]]
       keep = breaks.rows$len.acc[rr] >= member.tol * breaks$len.rep[pp]
       acc.sets[[pp]] = unique(breaks.rows$acc[rr][keep])
     }
@@ -179,31 +190,38 @@ mergeOverlapsTolerance <- function(breaks,
   len.max.sv = 15000
   gap.max = 5000
   
-  breaks$merge = 0
-  if(nrow(breaks) > 1){
-    for(i in 1:(nrow(breaks)-1)){
-      if(breaks$len.acc[i] > len.max.sv)  next
+  # Columns as plain vectors: the loop below touches them many times
+  n.br = nrow(breaks)
+  v.merge = rep(0, n.br)
+  v.len.acc = breaks$len.acc
+  v.len.rep = breaks$len.rep
+  v.beg = breaks$idx.beg
+  v.end = breaks$idx.end
+  if(n.br > 1){
+    for(i in 1:(n.br-1)){
+      if(v.len.acc[i] > len.max.sv)  next
       
-      for(j in (i+1):nrow(breaks)){
-        len.sim = min(breaks$len.rep[i], breaks$len.rep[j]) / 
-          max(breaks$len.rep[i], breaks$len.rep[j])
+      for(j in (i+1):n.br){
+        len.sim = min(v.len.rep[i], v.len.rep[j]) / 
+          max(v.len.rep[i], v.len.rep[j])
         
-        gap =  (breaks$idx.beg[j] - breaks$idx.end[i] + 1)
+        gap =  (v.beg[j] - v.end[i] + 1)
         if(gap > gap.max) break
         
-        dist.sim = gap / max(breaks$len.acc[i], breaks$len.acc[j])
+        dist.sim = gap / max(v.len.acc[i], v.len.acc[j])
         if(dist.sim > dist.tol) break
         
         if(len.sim >= len.tol){
           # Refuse to merge when one accession substantially occupies more than one
           # of the intervals being joined: that is two real events, not one split.
           if (!has.acc || !any(duplicated(unlist(acc.sets[i:j])))) {
-            breaks$merge[i:j] = 1
+            v.merge[i:j] = 1
           }
         }
       }
     }  
   }
+  breaks$merge = v.merge
   
   
   if(sum(breaks$merge) > 0){
