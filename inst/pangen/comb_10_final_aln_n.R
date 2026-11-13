@@ -214,19 +214,14 @@ for(s.comb in pref.combinations){
   #   stop('Why negative extra?')
   # }
   
-  # Mapping old coordinates to new
-  idx.extra = rep(0, len.aln.synteny)
-  idx.extra[df.breaks$idx.beg + 1] = df.breaks$extra
-  idx.extra = cumsum(idx.extra)
-  idx.map = (1:len.aln.synteny) + idx.extra
+  # Mapping old coordinates to new: from idx.beg + 1 on, everything moves by extra
+  shift = getShift(df.breaks$idx.beg + 1, df.breaks$extra)
   
-  if(any(idx.map <= 0)) stop('Wrong mapping: zeros or negative')
+  if(any(shiftPos(c(1, shift$pos), shift) <= 0)) stop('Wrong mapping: zeros or negative')
   
-  df.breaks$new.beg = idx.map[df.breaks$idx.beg] + 1
-  df.breaks$new.end = idx.map[df.breaks$idx.end] - 1
+  df.breaks$new.beg = shiftPos(df.breaks$idx.beg, shift) + 1
+  df.breaks$new.end = shiftPos(df.breaks$idx.end, shift) - 1
   df.breaks$len.new[df.breaks$fail] = df.breaks$new.end[df.breaks$fail] - df.breaks$new.beg[df.breaks$fail] + 1
-  
-  # save(list = ls(), file = "tmp_workspace.RData")
   
   if(any(df.breaks$new.beg[!df.breaks$fail] > df.breaks$new.end[!df.breaks$fail])) stop('Beging is highre than end')
   
@@ -234,62 +229,48 @@ for(s.comb in pref.combinations){
   if(any(df.breaks$len.new != tmp)) stop('Wrong mapping: length mismatch')
   
   # Length of new alignment
-  len.aln.new = max(idx.map)
+  len.aln.new = shiftPos(len.aln.synteny, shift)
   
   if(len.aln.new != sum(df.breaks$extra) + len.aln.synteny) stop('Wrong mapping: pangenome length')
   
-  # Idx which should be zero after mapping
+  # Ranges which should be zero after mapping
   idx.fail2 = df.breaks$new.beg > df.breaks$new.end
+  r.zero = data.frame(beg = df.breaks$new.beg[!idx.fail2], 
+                      end = df.breaks$new.end[!idx.fail2])
   
-  idx.zero = rep(0, len.aln.new)
-  idx.zero[df.breaks$new.beg[!idx.fail2]] = 1
-  idx.zero[df.breaks$new.end[!idx.fail2]] = idx.zero[df.breaks$new.end[!idx.fail2]] - 1
-  idx.zero = cumsum(idx.zero)
-  idx.zero[df.breaks$new.beg[!idx.fail2]] = 1
-  idx.zero[df.breaks$new.end[!idx.fail2]] = 1
-  
-  if(sum(idx.zero) != sum(df.breaks$len.new)) stop('Idx.zero are wrongly defined')
+  if(rangesLen(rangesMerge(r.zero$beg, r.zero$end)) != sum(df.breaks$len.new)) stop('Idx.zero are wrongly defined')
   
   # ---- Get results by accessions ----
   # Subsets of df.breaks are accession-invariant -> compute once outside the loop.
   df.single.sub <- df.breaks[df.breaks$type == 'single',]
   df.short.sub  <- df.breaks[df.breaks$type == 'short',]
   df.long.sub   <- df.breaks[df.breaks$type == 'long',]
-  # Single-pass: hold each accession's v.new in memory (no preliminary h5 file) ->
-  # halves the HDF5 I/O (was ~a third of comb_10 time). Trade-off: per-accession resume
-  # granularity is dropped -- an interrupted combination is redone in full (fast), the
-  # combination-level marker still applies.
-  idx.all.acc.zeros = rep(0, len.aln.new)
-  # Interval tables instead of full vectors: the peak memory of this loop was
-  # n.acc * len.aln.new * 8 bytes (tens of GB on large pangenomes). Only one full
-  # vector is materialised at a time now; the round-trip is exact.
+  
+  # Positions which are not zero in at least one accession
+  r.remain = data.frame(beg = numeric(0), end = numeric(0))
   ivl.list = vector('list', length(accessions)); names(ivl.list) = accessions
   for(acc in accessions){
 
     pokaz('Accession', acc)
     
-    # Read accession alignment
-    v = h5VecRead(file.comb, acc, len.aln.synteny)
+    # Read accession alignment and map it to the new coordinates
+    ivl = h5IvlRead(file.comb, acc)
+    ivl.new = ivlShift(ivl, shift, blocks = FALSE)
+    ivl.new = ivlCut(ivl.new, r.zero, blocks = FALSE)
     
-    # Map new alignment
-    v.new = rep(0, len.aln.new)
-    v.new[idx.map] = v
-    v.new[idx.zero == 1] = 0
+    # Inserted ranges and the positions with values inside them, in the order of assignments
+    r.ins = list()
+    pos.ins = list()
+    v.ins = list()
     
     # Fill up singletons
     df.br.tmp = df.single.sub
     for(irow in which(df.single$acc == acc)){
-      # stop()
-      v.new[df.br.tmp$new.beg[irow]:df.br.tmp$new.end[irow]] = (df.single$acc.beg[irow]+1):(df.single$acc.end[irow]-1)
-      
-      # tmp = c(df.br.tmp$new.beg[irow] - 1,
-      #         df.br.tmp$new.beg[irow],
-      #         df.br.tmp$new.end[irow],
-      #         df.br.tmp$new.end[irow] + 1)
-      # pokaz(v.new[tmp])
+      pos = df.br.tmp$new.beg[irow]:df.br.tmp$new.end[irow]
+      r.ins[[length(r.ins) + 1]] = c(df.br.tmp$new.beg[irow], df.br.tmp$new.end[irow])
+      pos.ins[[length(pos.ins) + 1]] = pos
+      v.ins[[length(v.ins) + 1]] = rep_len((df.single$acc.beg[irow]+1):(df.single$acc.end[irow]-1), length(pos))
     }
-    
-    # (duplicate check consolidated to a single pass after all inserts below)
 
     # Fill up short alignments
     for(s.type in c('short', 'large')){
@@ -328,26 +309,18 @@ for(s.comb in pref.combinations){
         stop('Alignment wrong lengths')
       }
       
-      # if(s.type == 'large'){
-      #   save(list = ls(), file = "tmp_workspace_large.RData")
-      # }
-      
-      # Vectorise the non-gap position search over all alignment lines at once
-      # (one gregexpr call over the whole vector instead of one per break).
+      # Non-gap positions of all alignment lines at once
       aln.matches = gregexpr("[^-]", aln.acc)
 
       for(i in seq_along(aln.acc)){
-        # pokaz(i)
 
         if(df.br.tmp$fail[i]) next  # Kostyl
         if(df.br.tmp$extra[i] < 0) next
 
-        # if(s.type == 'large') stop()
         if(df.acc$p1[i] == 0) next
 
         p.own = df.acc$p1.own[i]:df.acc$p2.own[i]
 
-        p.insert = rep(0, df.br.tmp$len.new[i])
         idx.tmp.aln = c(aln.matches[[i]])
         idx.tmp.aln = idx.tmp.aln[idx.tmp.aln > 0]  # gregexpr gives -1 for a line without residues
         
@@ -361,42 +334,56 @@ for(s.comb in pref.combinations){
         }
         
         if(length(idx.tmp.aln) != length(p.own)) stop('Wrong length aligned')
-        p.insert[idx.tmp.aln] = p.own
-        
-        v.new[(df.br.tmp$new.beg[i]):(df.br.tmp$new.end[i])] = p.insert
-        
-        # tmp = (df.br.tmp$new.beg[i] - 1) : (df.br.tmp$new.end[i] + 1)
-        # pokaz(v.new[tmp])
+        # Only the aligned positions; the rest of the range becomes zero
+        r.ins[[length(r.ins) + 1]] = c(df.br.tmp$new.beg[i], df.br.tmp$new.end[i])
+        pos.ins[[length(pos.ins) + 1]] = df.br.tmp$new.beg[i] - 1 + idx.tmp.aln
+        v.ins[[length(v.ins) + 1]] = p.own
       }
       
     }
-
-    # Check duplicates once, after ALL inserts (Kostyl): zero any duplicated position.
-    # short/large break ranges are disjoint, so one end-of-accession pass gives the
-    # same v.new as the former per-type checks at ~1/3 the anyDuplicated cost
-    # (anyDuplicated over the tens-of-millions vector was ~a third of comb_10 time).
-    if(anyDuplicated(abs(v.new[v.new != 0])) > 0){
-      dup.values = abs(v.new[duplicated(abs(v.new))])
-      v.new[abs(v.new) %in% dup.values] = 0
+    
+    # Put the inserts: cut their ranges, add their pieces
+    if(length(r.ins) > 0){
+      r.ins = do.call(rbind, r.ins)
+      r.ins = data.frame(beg = r.ins[,1], end = r.ins[,2])
+      r.ord = r.ins[order(r.ins$beg),,drop=F]
+      if(all(r.ord$end >= r.ord$beg) && all(r.ord$beg[-1] > r.ord$end[-nrow(r.ord)])){
+        # Ranges do not overlap: every position is assigned once.
+        # Inside an insert positions go up, so it is enough to order the inserts.
+        idx.ord = order(r.ins$beg)
+        pieces = piecesFromPairs(unlist(pos.ins[idx.ord]), unlist(v.ins[idx.ord]))
+        ivl.new = ivlReplace(ivl.new, r.ins, pieces, blocks = FALSE)
+      } else {
+        # Overlapping assignments: every insert sets its whole range, in order
+        for(k in seq_len(nrow(r.ins))){
+          pos = r.ins$beg[k]:r.ins$end[k]
+          v = rep(0, length(pos))
+          v[match(pos.ins[[k]], pos)] = v.ins[[k]]
+          pos.ins[[k]] = pos
+          v.ins[[k]] = v
+        }
+        ivl.new = ivlSet(ivl.new, unlist(pos.ins), unlist(v.ins), blocks = FALSE)
+      }
     }
+    rm(r.ins, pos.ins, v.ins)
 
-    # Save positions which are zeros
-    idx.all.acc.zeros = idx.all.acc.zeros + (v.new == 0)
+    # Duplicates (Kostyl): remove all copies of a duplicated position
+    ivl.new = ivlRemoveDup(ivl.new, signed = FALSE, blocks = FALSE)
 
-    # Keep in memory for the single final write, as an interval table
-    ivl.list[[acc]] = ivlFromVec(v.new)
-    rmSafe(v.new)
+    r.remain = rangesMerge(c(r.remain$beg, ivl.new$pan.beg), 
+                           c(r.remain$end, ivlPanEnd(ivl.new)))
+
+    ivl.list[[acc]] = ivl.new
+    rmSafe(ivl.new)
   }
-  
-  idx.remain = (idx.all.acc.zeros != length(accessions))
   
   # Remove zeros
   pokaz('Resultant file: remove seros')
+  len.remain = rangesLen(r.remain)
   for(acc in accessions){
     
     # ---- Resultant File ----
     file.res = paste0(path.features.msa, aln.type.out, s.comb,'.h5')
-    # if (file.exists(file.res)) file.remove(file.res)
     if (!file.exists(file.res)) {
       h5createFile(file.res)
       suppressMessages({
@@ -406,16 +393,16 @@ for(s.comb in pref.combinations){
     
     pokaz('Accession', acc)
 
-    # Take from memory (no preliminary file) and drop the all-zero columns
-    v.remain = ivlToVec(ivl.list[[acc]], len.aln.new)[idx.remain]
+    # Drop the positions which are zero in all accessions
+    ivl.remain = ivlCompress(ivl.list[[acc]], r.remain)
     ivl.list[[acc]] = NULL
 
-    # Save as an interval table (idempotent)
-    h5VecWrite(file.res, acc, v.remain)
+    # Save (idempotent)
+    h5IvlWrite(file.res, acc, ivl.remain, len.remain)
 
   }
 
-  h5PanLenSet(file.res, sum(idx.remain))
+  h5PanLenSet(file.res, len.remain)
 
   H5close()
   gc()
