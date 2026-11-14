@@ -155,8 +155,8 @@ for(s.comb in pref.combinations){
     for(acc in accessions){
       acc.id <- paste0(s.comb.id, '_', acc)
       if(acc.id %in% done.set) next
-      v = h5VecRead(file.comb, acc, len.comb); v[is.na(v)] = 0
-      h5VecWrite(file.out, acc, v)
+      ivl = h5IvlRead(file.comb, acc)
+      h5IvlWrite(file.out, acc, ivl, len.comb)
       markDone(acc.id, file=file.log.loop, echo=echo.loop)
     }
     h5PanLenSet(file.out, len.comb)
@@ -168,8 +168,6 @@ for(s.comb in pref.combinations){
   if(sum(breaks$idx.beg == breaks$idx.end) > 0) stop('Breaks are wrong')
   
   # Define Lengths
-  idx.gain = rep(1, len.comb)
-  
   breaks$len = breaks$idx.end - breaks$idx.beg - 1  # MINUS! because these are not posisiotns, but positions around
   breaks$len.new = rep(0, nrow(breaks))
   idx.skip = c()
@@ -197,8 +195,8 @@ for(s.comb in pref.combinations){
     for(acc in accessions){
       acc.id <- paste0(s.comb.id, '_', acc)
       if(acc.id %in% done.set) next
-      v = h5VecRead(file.comb, acc, len.comb); v[is.na(v)] = 0
-      h5VecWrite(file.out, acc, v)
+      ivl = h5IvlRead(file.comb, acc)
+      h5IvlWrite(file.out, acc, ivl, len.comb)
       markDone(acc.id, file=file.log.loop, echo=echo.loop)
     }
     h5PanLenSet(file.out, len.comb)
@@ -212,29 +210,55 @@ for(s.comb in pref.combinations){
     stop('Reduce of the alignment')
   }
   
-  idx.gain[breaks$idx.beg+1] = idx.gain[breaks$idx.beg+1] + breaks$len.plus
-  new.idx = cumsum(idx.gain)
-  len.new = max(new.idx)
+  # From idx.beg + 1 on, everything moves by len.plus
+  shift = getShift(breaks$idx.beg + 1, breaks$len.plus)
+  len.new = shiftPos(len.comb, shift)
   
-  if(len.new != sum(length(idx.gain) + sum(breaks$len.plus))) stop('Something if wrong with positions')
-  breaks$new.beg = new.idx[breaks$idx.beg] + 1
-  breaks$new.end = new.idx[breaks$idx.end] - 1 
+  if(len.new != sum(len.comb + sum(breaks$len.plus))) stop('Something if wrong with positions')
+  breaks$new.beg = shiftPos(breaks$idx.beg, shift) + 1
+  breaks$new.end = shiftPos(breaks$idx.end, shift) - 1 
   
   len.to.check = breaks$new.end - breaks$new.beg + 1
   
   if(sum(len.to.check != breaks$len.new) > 0) stop('Calculation of positions is wrong')
-  for(i.b in seq_len(nrow(breaks))){
-    pos = breaks$idx.beg[i.b]:breaks$idx.end[i.b]
-    pos = pos[-c(1, length(pos))]
-    if(length(pos) > 0){
-      new.idx[pos] = 0
+  
+  # Inner positions of breaks are replaced by the new alignments
+  r.inner = data.frame(beg = breaks$idx.beg + 1, end = breaks$idx.end - 1)
+  r.inner = r.inner[r.inner$end >= r.inner$beg,,drop=F]
+  
+  if((len.comb - rangesLen(rangesMerge(r.inner$beg, r.inner$end)) + sum(breaks$len.new)) != len.new) stop('Somwthing wrong with lengths 2')
+  
+  # ---- New alignments of breaks, as intervals by accessions ----
+  # Each file is read once; its rows become interval tables in the new coordinates
+  readBreak <- function(i.b, breaks, path.extra, accessions){
+    file.br.out <- paste0(path.extra, breaks$id.s[i.b], '_out.RData')
+    load(file.br.out) # ivl.new (interval tables in the break coordinates) and msa.new
+    ivl.br = list()
+    for(acc in accessions){
+      ivl.acc = ivl.new[[acc]]
+      if(is.null(ivl.acc) || (nrow(ivl.acc) == 0)) next
+      if(max(ivlPanEnd(ivl.acc)) > breaks$len.new[i.b]) stop('Break alignment is longer than its length')
+      ivl.acc$pan.beg = as.integer(ivl.acc$pan.beg + breaks$new.beg[i.b] - 1)
+      ivl.br[[acc]] = ivl.acc
     }
+    return(ivl.br)
   }
   
-  if((sum(new.idx != 0) + sum(breaks$len.new)) != len.new) stop('Somwthing wrong with lengths 2')
+  if (num.cores == 1) {
+    ivl.breaks = lapply(seq_len(nrow(breaks)), readBreak, 
+                        breaks = breaks, path.extra = path.extra, accessions = accessions)
+  } else {
+    myCluster <- makeCluster(num.cores, type = "PSOCK")
+    registerDoParallel(myCluster)
+    parallel::clusterEvalQ(myCluster, source(system.file("utils/interval_func.R", package = "pannagram")))
+    ivl.breaks <- foreach(i.b = seq_len(nrow(breaks)), 
+                          .packages = c('utils')) %dopar% {
+                            readBreak(i.b, breaks, path.extra, accessions)
+                          }
+    stopCluster(myCluster)
+  }
   
-  pos.transfer = cbind(1:length(new.idx), new.idx)
-  pos.transfer = pos.transfer[pos.transfer[,2] != 0,, drop = F]
+  r.new = data.frame(beg = breaks$new.beg, end = breaks$new.end)
   
   for(acc in accessions){
 
@@ -244,53 +268,24 @@ for(s.comb in pref.combinations){
 
     pokaz('Accessions', acc)
 
-    v = h5VecRead(file.comb, acc, len.comb)
-    v[is.na(v)] = 0
+    ivl = h5IvlRead(file.comb, acc)
+    ivl.new = ivlCut(ivl, r.inner, blocks = FALSE)
+    ivl.new = ivlShift(ivl.new, shift, blocks = FALSE)
+    ivl.new = ivlCut(ivl.new, r.new, blocks = FALSE)
     
-    v.new = rep(0, len.new)
-    v.new[pos.transfer[,2]] = v[pos.transfer[,1]]
-    
-    if (num.cores == 1) {
-      for (i.b in seq_len(nrow(breaks))) {
-        pokaz(i.b)
-        file.br.out <- paste0(path.extra, breaks$id.s[i.b], '_out.RData')
-        load(file.br.out) # idx.new and msa.new
-        v.new[breaks$new.beg[i.b]:breaks$new.end[i.b]] <- idx.new[acc, ]
-        
-        rm(idx.new)
-        rm(msa.new)
-      }
-    } else {
-      # Number of cores
-      myCluster <- makeCluster(num.cores, type = "PSOCK")
-      registerDoParallel(myCluster)
-      
-      # Loop
-      tmp <- foreach(i.b = seq_len(nrow(breaks)), 
-                     .packages = c('utils')) %dopar% {
-                       file.br.out <- paste0(path.extra, breaks$id.s[i.b], '_out.RData')
-                       load(file.br.out) # idx.new and msa.new
-                       list(start = breaks$new.beg[i.b], 
-                            end = breaks$new.end[i.b], 
-                            values = idx.new[acc, ])
-                     }
-      
-      # Save results
-      for (res in tmp) {
-        v.new[res$start:res$end] <- res$values
-      }
-      
-      stopCluster(myCluster)
+    # Put the new alignments of breaks
+    ivl.add = do.call(rbind, lapply(ivl.breaks, function(ivl.br) ivl.br[[acc]]))
+    if(!is.null(ivl.add)){
+      ivl.new = rbind(ivl.new, ivl.add)
     }
+    ivl.new = ivlNormalize(ivl.new)
     
-    gc()
-    
-    if(anyDuplicated(v.new[v.new != 0]) > 0){
+    if(ivlHasDup(ivl.new, signed = TRUE)){
       stop("Duplicates are found")
     } 
 
     pokaz('Save new...')
-    h5VecWrite(file.out, acc, v.new)
+    h5IvlWrite(file.out, acc, ivl.new, len.new)
     markDone(acc.id, file=file.log.loop, echo=echo.loop)
 
   }

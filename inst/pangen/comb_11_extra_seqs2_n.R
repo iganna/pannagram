@@ -136,10 +136,18 @@ for(s.comb in pref.combinations){
   breaks.init = c()
   for(acc in accessions){
     pokaz(acc)
-    v = h5VecRead(file.comb, acc)
-    v[is.na(v)] = 0
+    ivl = h5IvlRead(file.comb, acc)
 
-    breaks.acc = findBreaks(v, acc)
+    breaks.acc = ivlBreaks(ivl)
+    if(nrow(breaks.acc) > 0){
+      breaks.acc$acc = acc
+      breaks.acc$len.acc = abs(breaks.acc$val.end - breaks.acc$val.beg) - 1
+      breaks.acc$len.comb = abs(breaks.acc$idx.end - breaks.acc$idx.beg) - 1
+    } else {
+      breaks.acc = data.frame(val.beg = numeric(0), val.end = numeric(0),
+                              idx.beg = numeric(0), idx.end = numeric(0),
+                              acc = character(0), len.acc = numeric(0), len.comb = numeric(0))
+    }
     idx.bad.orientation = which(breaks.acc$val.beg > breaks.acc$val.end)
     if(length(idx.bad.orientation) > 0){
       pokazAttention("Wrong orientation. Number:", length(idx.bad.orientation))
@@ -197,10 +205,15 @@ for(s.comb in pref.combinations){
   # Idempotent: per-break fasta/idx files below are written in append mode, so drop any
   # partial output left by a previously interrupted run of this combination.
   for(f.rm in c(paste0(path.extra, breaks$id.s, '_group.fasta'),
-                paste0(path.extra, breaks$id.s, '_group.txt'),
+                paste0(path.extra, breaks$id.s, '_group_ivl.txt'),
                 paste0(path.extra, breaks$id.s, '_add.fasta'))){
     if(file.exists(f.rm)) invisible(file.remove(f.rm))
   }
+  
+  # Inner parts of the common breaks
+  r.br = data.frame(beg = breaks$idx.beg + 1, end = breaks$idx.end - 1)
+  i.br.inner = which(r.br$end >= r.br$beg)
+  r.br = r.br[i.br.inner,,drop=F]
 
   for(acc in accessions){
     pokaz("Accession", acc)
@@ -208,84 +221,62 @@ for(s.comb in pref.combinations){
     file.chromosome = paste(path.chromosomes, 
                             acc, 
                             '_chr', q.chr, '.fasta', sep = '')
-    genome = readFasta(file.chromosome)
-    genome = seq2nt(genome)
+    genome = toupper(readFasta(file.chromosome))
+    genome.rc = genomeRc(genome)
     
     # Read the alignment
-    v = h5VecRead(file.comb, acc)
-    v[is.na(v)] = 0
+    ivl = h5IvlRead(file.comb, acc)
     
     pokaz('Save common breaks..')
-    for(i.b in 1:nrow(breaks)){
+    # Pieces of the accession inside the breaks, in the order of the pangenome.
+    # For every break: 
+    #   _group_ivl.txt - pieces in the break coordinates (column j = pangenome idx.beg + j)
+    #   _group.fasta   - the sequence of the accession over the break, without gaps
+    pieces = ivlRestrict(ivl, r.br)
+    pieces = pieces[order(pieces$i.r, pieces$pan.beg),,drop=F]
+    pieces$seq = piecesSeq(pieces, genome, genome.rc)
+    
+    for(i.r in unique(pieces$i.r)){
+      i.b = i.br.inner[i.r]
+      p.b = pieces[pieces$i.r == i.r,,drop=F]
       
-      if((breaks$idx.end[i.b] - breaks$idx.beg[i.b]) == 1) next
-      
-      pos.b <- breaks$idx.beg[i.b] + 1
-      pos.e <- breaks$idx.end[i.b] - 1
-      
-      v.b = v[pos.b:pos.e]
-      s.b = rep('-', length(v.b))
-      s.b[v.b != 0] = genome[abs(v.b)]
-      idx.rc = which(v.b < 0)
-      if(length(idx.rc) > 0){
-        s.b[idx.rc] = justCompl(s.b[idx.rc])
-      }
-      
-      s.b = nt2seq(s.b)
       s.b.name = paste0('acc_', acc, '_', breaks$id.s[i.b])
-      s.b = setNames(s.b, s.b.name)
+      s.b = setNames(paste0(p.b$seq, collapse = ''), s.b.name)
       
       file.br.fasta = paste0(path.extra, breaks$id.s[i.b], '_group.fasta')
-      if(!file.exists(file.br.fasta)){
-        writeFasta(s.b, file.br.fasta) 
-      } else {
-        writeFasta(s.b, file.br.fasta, append=T)
-      }
+      writeFasta(s.b, file.br.fasta, append = file.exists(file.br.fasta))
       
-      # TODO
-      file.br.idx = paste0(path.extra, breaks$id.s[i.b], '_group.txt')
-      line <- paste(c(s.b.name, v.b), collapse = "\t")
-      
-      con <- file(file.br.idx, open = if (file.exists(file.br.idx)) "a" else "w") # Open the file in append mode if needed
-      writeLines(line, con = con, sep = "\n", useBytes = TRUE)           # Write the lines
-      close(con)                                  # Close the connection
-      
+      file.br.idx = paste0(path.extra, breaks$id.s[i.b], '_group_ivl.txt')
+      p.out = data.frame(acc = acc, 
+                         pan.beg = p.b$pan.beg - breaks$idx.beg[i.b], 
+                         len = p.b$len, 
+                         v.beg = p.b$v.beg)
+      write.table(p.out, file.br.idx, sep = '\t', quote = F, row.names = F, 
+                  col.names = !file.exists(file.br.idx), append = file.exists(file.br.idx))
     }
     
     pokaz('Save additional sequences..')
-    for(i.b in which(breaks.init$acc == acc)){
+    i.add = which(breaks.init$acc == acc)
+    if(length(i.add) > 0){
+      pos.b = breaks.init$val.beg[i.add] + 1
+      pos.e = breaks.init$val.end[i.add] - 1
+      if(any((pos.b <= 0) & (pos.e >= 0))) stop('Wrong sequence is taken')
       
-      # if((breaks.init$idx.end[i.b] - breaks.init$idx.beg[i.b]) == 1) next
-      
-      pos.b <- breaks.init$val.beg[i.b] + 1
-      pos.e <- breaks.init$val.end[i.b] - 1
-      
-      poses = pos.b:pos.e
-      s.b = genome[abs(poses)]
-      idx.rc = which(poses < 0)
-      if(length(idx.rc) > 0){
-        s.b[idx.rc] = justCompl(s.b[idx.rc])
-      }
-      s.b = nt2seq(s.b)
-      s.b.name = paste0('acc_', acc, '_', breaks$id.s[i.b], '|', pos.b, '|', pos.e)
-      s.b = setNames(s.b, s.b.name)
-      
-      breaks.init$seq[i.b] = s.b
+      s.add = piecesSeq(data.frame(v.beg = pos.b, len = pos.e - pos.b + 1), genome, genome.rc)
+      breaks.init$seq[i.add] = s.add
       
       # Check length
-      if(nchar(breaks.init$seq[i.b]) != breaks.init$len.acc[i.b]){
-        # save(list = ls(), file = "tmp_wrong.RData")
+      if(any(nchar(s.add) != breaks.init$len.acc[i.add])){
         stop('Wrong sequence is taken')
       }
       
-      file.br.fasta = paste0(path.extra, breaks$id.s[breaks.init$gr[i.b]], '_add.fasta')
-      if(!file.exists(file.br.fasta)){
-        writeFasta(s.b, file.br.fasta) 
-      } else {
-        writeFasta(s.b, file.br.fasta, append=T)
+      s.add.name = paste0('acc_', acc, '_', breaks$id.s[i.add], '|', pos.b, '|', pos.e)
+      for(k in seq_along(i.add)){
+        file.br.fasta = paste0(path.extra, breaks$id.s[breaks.init$gr[i.add[k]]], '_add.fasta')
+        writeFasta(setNames(s.add[k], s.add.name[k]), file.br.fasta, append = file.exists(file.br.fasta))
       }
-      
     }
+    rm(genome, genome.rc)
   }
   
   pokaz('Save..')
