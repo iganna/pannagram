@@ -142,62 +142,48 @@ gff2gff_n <- function(acc1, acc2, # if one of the accessions is called 'pangen',
     if(echo) pokaz('Chromosome', i.chr)
     file.msa = paste0(path.cons, aln.type, '_', i.chr, '_', i.chr, ref.suff, '.h5')
     
+    # Interval tables of both accessions; the pangenome itself is the identity
     if(tolower(acc1) %in% tolower(pangenome.names)){
-      v = h5VecRead(file.msa, acc2)
-      v = cbind(1:length(v), v)
+      ivl2 = h5IvlRead(file.msa, acc2)
+      len.pan = h5AccLen(file.msa, acc2)
+      ivl1 = ivlFromPieces(1, len.pan, 1)
     } else if (tolower(acc2) %in% tolower(pangenome.names)){
-      v = h5VecRead(file.msa, acc1)
-      v = cbind(v, 1:length(v))
+      ivl1 = h5IvlRead(file.msa, acc1)
+      len.pan = h5AccLen(file.msa, acc1)
+      ivl2 = ivlFromPieces(1, len.pan, 1)
     } else {  # Two different accessions
-      v = cbind(h5VecRead(file.msa, acc1),
-                h5VecRead(file.msa, acc2))  
+      ivl1 = h5IvlRead(file.msa, acc1)
+      ivl2 = h5IvlRead(file.msa, acc2)
+      len.pan = h5AccLen(file.msa, acc1)
     }
     
-    max.chr.len = max(nrow(v), max(abs(v[!is.na(v)])))
+    max.chr.len = max(len.pan, ivlAccRange(ivl1)$end, ivlAccRange(ivl2)$end)
     idx.chr = idx.chr[gff1$V5[idx.chr] <= max.chr.len]
     
-    v = v[v[,1]!=0,,drop=F]
-    v = v[!is.na(v[,1]),,drop=F]
-    v = v[!is.na(v[,2]),,drop=F]
-    idx.v.neg = which(v[,1] < 0)
-    if(length(idx.v.neg) > 0){
-      v[idx.v.neg,] = v[idx.v.neg,] * (-1)
-    }
-    # v = v[order(v[,1]),]  # Not necessarily 
-    
-    # Get correspondence between two accessions
-    v.corr = rep(0, max.chr.len)
-    v.corr[v[,1]] = v[,2]
+    # Get correspondence between two accessions: over the axis of acc1, the value
+    # of acc2 (with the sign flipped where acc1 is reverse); it grows by +1 along acc1
+    acc1.beg = ivl1$acc.beg - (ivl1$delta < 0) * (ivl1$len - 1)
+    pan.q = ifelse(ivl1$delta > 0, ivl1$pan.beg, ivlPanEnd(ivl1))
+    pieces = ivlPull(ivl2, acc1.beg, ivl1$len, pan.q, ivl1$delta)
+    pieces$ord = pieces$i.s   # a later pangenome position overwrites, as v.corr[v[,1]] = v[,2]
+    ivl.corr = ivlFromPiecesDf(piecesPaint(pieces))
     
     if(echo) pokaz('Number of provided annotations:', length(idx.chr))
     
     if(exact.match){
       # Exact match of positions
-      gff2$V4[idx.chr] = v.corr[gff1$V4[idx.chr]]
-      gff2$V5[idx.chr] = v.corr[gff1$V5[idx.chr]]
+      gff2$V4[idx.chr] = ivlAccAt(ivl.corr, gff1$V4[idx.chr])
+      gff2$V5[idx.chr] = ivlAccAt(ivl.corr, gff1$V5[idx.chr])
     } else {
-      w = getPrevNext(v.corr)
-      w$v.next[is.na(w$v.next)] = 0
-      w$v.prev[is.na(w$v.prev)] = 0
-      
-      gff2$V4[idx.chr] = w$v.next[gff1$V4[idx.chr]]
-      gff2$V5[idx.chr] = w$v.prev[gff1$V5[idx.chr]]
-      
-      # save(list = ls(), file = "tmp_workspace_gff2gff.RData")
-      
-      # If ids > length of the alignment, it will introduce NAs
-      # gff2$V4[is.na(gff2$V4)] = 0
-      # gff2$V5[is.na(gff2$V5)] = 0
-      
-      # if(sum(is.na(gff2$V4[idx.chr]) > 0)) stop('NA in gff2$V4[idx.chr]')
-      # if(sum(is.na(gff2$V5[idx.chr]) > 0)) stop('NA in gff2$V5[idx.chr]')
+      # The nearest corresponding position inwards
+      gff2$V4[idx.chr] = ivlNextAt(ivl.corr, gff1$V4[idx.chr])
+      gff2$V5[idx.chr] = ivlPrevAt(ivl.corr, gff1$V5[idx.chr])
     }
     idx.chr = idx.chr[(gff2$V4[idx.chr] != 0) & (gff2$V5[idx.chr] != 0)]
     
     # Information about blocks
-    blocks = getSequntialBlocks(v[,2])
-    bl.beg = blocks[abs(gff2$V4[idx.chr])]
-    bl.end = blocks[abs(gff2$V5[idx.chr])]
+    bl.beg = getSequntialBlocksAt_n(ivl1, ivl2, abs(gff2$V4[idx.chr]))
+    bl.end = getSequntialBlocksAt_n(ivl1, ivl2, abs(gff2$V5[idx.chr]))
     
     # save(list = ls(), file = "tmp_workspace_gff2gff.RData")
     
@@ -434,7 +420,7 @@ getMxFragment_n <- function(path.cons,
       i = ivlPanAt(ivl.acc, q)
       i = i[i > 0]
       if(length(i) == 0) return(integer(0))
-      i[ivlToVecRange(ivl.acc, i[1], i[1]) == q]
+      i[ivlAccAt(ivl.acc, i[1]) == q]
     }
     pos1.acc = mapPos(pos1)
     pos2.acc = mapPos(pos2)  
@@ -471,6 +457,51 @@ getMxFragment_n <- function(path.cons,
   if(echo) cat('|\n')
   
   return(seq.mx)
+}
+
+
+#' Blocks of getSequntialBlocks() at positions, without the vectors
+#'
+#' The legacy sequence is the value of acc2 (sign flipped where acc1 is reverse)
+#' over the pangenome positions where both accessions are present. Its runs of
+#' signed ranks are the blocks; blocks are ordered by |first value| and painted over
+#' the acc2 axis, a later block overwrites. Returns the painted number at positions,
+#' NA past the largest value (as indexing past the legacy vector).
+getSequntialBlocksAt_n <- function(ivl1, ivl2, pos){
+  
+  res = rep(NA, length(pos))
+  
+  # Pieces of the sequence along the pangenome
+  x = rangesOverlap(as.numeric(ivl1$pan.beg), ivlPanEnd(ivl1),
+                    as.numeric(ivl2$pan.beg), ivlPanEnd(ivl2))
+  if(length(x$i.q) == 0) return(res)
+  s.dir = ivl1$delta[x$i.q]
+  v2.beg = ivlVBeg(ivl2)[x$i.t] + (x$beg - ivl2$pan.beg[x$i.t])
+  w.beg = s.dir * v2.beg
+  w.end = s.dir * (v2.beg + x$end - x$beg)
+  
+  # Signed ranks of the ends of pieces
+  w.lo = pmin(abs(w.beg), abs(w.end))
+  w.hi = pmax(abs(w.beg), abs(w.end))
+  r.beg = rangesRank(w.lo, w.hi, abs(w.beg)) * sign(w.beg)
+  r.end = rangesRank(w.lo, w.hi, abs(w.end)) * sign(w.end)
+  
+  # Runs: neighbouring pieces with signed ranks differing by 1
+  n = length(w.beg)
+  idx.new = c(TRUE, abs(r.beg[-1] - r.end[-n]) != 1)
+  run = cumsum(idx.new)
+  
+  run.v.beg = w.beg[idx.new]
+  run.lo = tapply(w.lo, run, min)
+  run.hi = tapply(w.hi, run, max)
+  
+  # Order of runs by |first value|: the number of the block
+  run.num = rep(0, length(run.v.beg))
+  run.num[order(abs(run.v.beg))] = seq_along(run.v.beg)
+  
+  res = spansAtLast(run.lo, run.hi, run.num, pos)
+  res[pos > max(w.hi)] = NA
+  return(res)
 }
 
 
@@ -688,7 +719,7 @@ getSNPs_n <- function(path.proj = NULL,
       # Convert to the coordinates of the accession
       chr.name = paste0(acc, "_Chr", i.chr)
       file.comb = paste0(path.msa, aln.pref, s.comb, ref.suff, ".h5")
-      pos.acc = h5VecRead(file.comb, acc)[pos]
+      pos.acc = ivlAccAt(h5IvlRead(file.comb, acc), pos)
       pos = pos[pos.acc != 0]
       pos.out = abs(pos.acc[pos.acc != 0])
       rm(pos.acc)

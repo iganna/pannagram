@@ -231,43 +231,43 @@ for(s.comb in s.combinations){
       # One log file per worker (bounded number of files); also the checkpoint ledger
       file.log.loop = initLoopLog(path.log)
 
-      v <- h5VecRead(file.comb, acc)
-      v[is.na(v)] <- 0
+      ivl <- h5IvlRead(file.comb, acc)
+      len.pan <- h5AccLen(file.comb, acc)
       
       pokaz('Find gaps...')
       
-      sv.acc <- findOnes(v == 0)
+      # Gaps: the complement of intervals
+      sv.acc <- rangesComplement(ivl$pan.beg, ivlPanEnd(ivl), 1, len.pan)
       # No gaps, or the accession is not aligned on the chromosome at all
-      if ((nrow(sv.acc) == 0) || all(v == 0)) {
-        out <- 0
+      if ((nrow(sv.acc) == 0) || (nrow(ivl) == 0)) {
+        out <- sv.acc[0,]
         rhdf5::H5close()
         
         saveRDS(out, file.loop.save)
         markDone(item.id, file=file.log.loop, echo=F)
         return(NULL)
       }
+      out <- sv.acc
       
       if (sv.acc$beg[1] == 1) sv.acc <- sv.acc[-1, , drop = FALSE]
-      if ((nrow(sv.acc) > 0) && (sv.acc$end[nrow(sv.acc)] == length(v))) sv.acc <- sv.acc[-nrow(sv.acc), , drop = FALSE]
-      
-      v.r <- rank(abs(v)) * sign(v)
+      if ((nrow(sv.acc) > 0) && (sv.acc$end[nrow(sv.acc)] == len.pan)) sv.acc <- sv.acc[-nrow(sv.acc), , drop = FALSE]
       
       pokaz('Exclude gaps around inversions...')
       
-      idx.bad <- which((v.r[sv.acc$end + 1] - v.r[sv.acc$beg - 1]) != 1)
-      if (length(idx.bad) > 0) {
-        b <- sv.acc$beg[idx.bad]
-        e <- sv.acc$end[idx.bad]
+      # Signed ranks of flanking values, as rank(abs(v)) * sign(v) over the whole
+      # vector: zeros are ranked first, so n.zero is added to every non-zero rank
+      if (nrow(sv.acc) > 0) {
+        n.zero <- len.pan - sum(ivl$len)
+        v.prev <- ivlAccAt(ivl, sv.acc$beg - 1)
+        v.next <- ivlAccAt(ivl, sv.acc$end + 1)
+        r.prev <- (n.zero + ivlRank(ivl, v.prev)) * sign(v.prev)
+        r.next <- (n.zero + ivlRank(ivl, v.next)) * sign(v.next)
         
-        # Difference array trick: mark interval coverage in O(L + k)
-        d <- integer(length(v) + 1L)
-        d[b] <- d[b] + 1L
-        d[e + 1L] <- d[e + 1L] - 1L
-        
-        v[cumsum(d[-(length(v) + 1L)]) > 0L] <- Inf
+        idx.bad <- which((r.next - r.prev) != 1)
+        if (length(idx.bad) > 0) {
+          out <- rangesCut(out, sv.acc[idx.bad,])
+        }
       }
-      
-      out <- as.integer(v == 0)
       
       # Close HDF5 handles inside worker
       rhdf5::H5close()
@@ -275,7 +275,7 @@ for(s.comb in s.combinations){
       saveRDS(out, file.loop.save)
       markDone(item.id, file=file.log.loop, echo=F)
 
-      suppressWarnings(rm(v, v.r, out, sv.acc, idx.bad, b, e, d))
+      suppressWarnings(rm(ivl, out, sv.acc, idx.bad, v.prev, v.next, r.prev, r.next))
       gc()
       
       return(NULL)
@@ -283,10 +283,9 @@ for(s.comb in s.combinations){
     
     parallel::stopCluster(myCluster)
     
-    # Combine sv.cover after the parallel
-    sv.cover <- 0
+    # Combine sv.cover after the parallel: ranges with a gap in at least one accession
+    sv.cover <- data.frame(beg = numeric(0), end = numeric(0))
     for (acc in accessions) {
-      # pokaz('Acc', acc)
       file.loop.save = paste0(path.log, acc, '_', s.comb, ref.suff, seq.suff, '.rds')
       
       if (!file.exists(file.loop.save)){
@@ -294,7 +293,7 @@ for(s.comb in s.combinations){
       }
       
       x <- readRDS(file.loop.save)
-      sv.cover <- sv.cover + x
+      sv.cover <- rangesMerge(c(sv.cover$beg, x$beg), c(sv.cover$end, x$end))
     }
     
     saveRDS(sv.cover, file.sv.cover)
@@ -305,7 +304,7 @@ for(s.comb in s.combinations){
   # SV groups
   pokaz('Create SV groups...')
   
-  sv.pos = findOnes((sv.cover != 0)*1)
+  sv.pos = sv.cover
   if(nrow(sv.pos) == 0){
     pokazAttention('SVs were not generaed, and IT IS OK!')
     next
@@ -314,7 +313,7 @@ for(s.comb in s.combinations){
   sv.pos$beg = sv.pos$beg - 1
   sv.pos$end = sv.pos$end + 1
   # An SV at the alignment edge has no flank there: beg = 0 or end = len.pan + 1
-  len.pan = length(sv.cover)
+  len.pan = h5AccLen(file.comb, accessions[1])
   
   n.sv = nrow(sv.pos)
   n.acc = length(accessions)
@@ -337,13 +336,12 @@ for(s.comb in s.combinations){
                  .packages = "rhdf5"
                  ) %dopar% {
     
-    v <- h5VecRead(file.comb, acc)
-    v[is.na(v)] <- 0
+    ivl <- h5IvlRead(file.comb, acc)
     
     list(
       acc = acc,
-      beg = v[pmax(sv.pos$beg, 1)],
-      end = v[pmin(sv.pos$end, len.pan)]
+      beg = ivlAccAt(ivl, pmax(sv.pos$beg, 1)),
+      end = ivlAccAt(ivl, pmin(sv.pos$end, len.pan))
     )
   }
   parallel::stopCluster(myCluster)

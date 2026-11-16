@@ -122,9 +122,8 @@ loop.function <- function(s.comb, echo = T){
       s = h5read(file.seq, paste0(gr.accs.e, acc))
     } else {
       
-      v = h5VecRead(file.comb, acc)
-      v.na = is.na(v)
-      v[v.na] = 0
+      ivl = h5IvlRead(file.comb, acc)
+      len.pan = h5AccLen(file.comb, acc)
       
       if(acc == ref.name){
         q.chr = strsplit(s.comb, '_')[[1]][2]
@@ -138,21 +137,37 @@ loop.function <- function(s.comb, echo = T){
       if(!file.exists(file.chr)){
         stop(paste0('Chromosomal file was not found', file.chr))
       }
-      genome = readFasta(file.chr)
-      genome = seq2nt(genome)
-      genome = toupper(genome)
+      genome = toupper(readFasta(file.chr))
+      len.genome = nchar(genome)
       
-      if(max(abs(v)) > length(genome)) stop('Length of the genome is shorter than the idex involded')
+      if((nrow(ivl) > 0) && (max(ivl$acc.beg + (ivl$delta > 0) * (ivl$len - 1)) > len.genome)) {
+        stop('Length of the genome is shorter than the idex involded')
+      }
       
-      s = rep('-', length(v))
-      idx.plus = (v > 0)
-      idx.mins = (v < 0)
-      if(sum(idx.plus) > 0){
-        s[idx.plus] = genome[v[idx.plus]]
+      # Sequence of the alignment: pieces of the genome between gaps.
+      # Reverse intervals are pieces of the reverse-complement genome.
+      genome.rc = chartr('ACGTRYSWKMBDHVN', 'TGCAYRSWMKVHDBN', 
+                         intToUtf8(rev(utf8ToInt(genome))))
+      idx.plus = ivl$delta > 0
+      idx.mins = !idx.plus
+      s.pieces = character(nrow(ivl))
+      if(any(idx.plus)){
+        s.pieces[idx.plus] = substring(genome, 
+                                       ivl$acc.beg[idx.plus], 
+                                       ivl$acc.beg[idx.plus] + ivl$len[idx.plus] - 1)
       }
-      if(sum(idx.mins) > 0){
-        s[idx.mins] = justCompl(genome[abs(v[idx.mins])])
+      if(any(idx.mins)){
+        s.pieces[idx.mins] = substring(genome.rc, 
+                                       len.genome - ivl$acc.beg[idx.mins] + 1, 
+                                       len.genome - ivl$acc.beg[idx.mins] + ivl$len[idx.mins])
       }
+      
+      # Gaps before every interval and after the last one
+      len.gaps = c(ivl$pan.beg, len.pan + 1) - c(0, ivl$pan.beg + ivl$len - 1) - 1
+      s.gaps = strrep('-', len.gaps)
+      s = paste0(c(rbind(s.gaps[-length(s.gaps)], s.pieces), s.gaps[length(s.gaps)]), collapse = '')
+      s = seq2nt(s)
+      rm(genome.rc, s.pieces, s.gaps)
       
       s.acc = paste0(gr.accs.e, acc)
       suppressMessages({
@@ -175,7 +190,7 @@ loop.function <- function(s.comb, echo = T){
       mx.consensus[,s.nt] = mx.consensus[,s.nt] + (s == s.nt)
     }
     
-    rm(list = intersect(c("v","v.na","genome","s","idx.plus","idx.mins"), ls()))
+    rm(list = intersect(c("ivl","genome","s","idx.plus","idx.mins"), ls()))
     gc()
     
   }

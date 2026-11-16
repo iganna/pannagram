@@ -105,7 +105,7 @@ getRegion_n <- function(i.chr, acc, p.beg, p.end,
       i <- ivlPanAt(ivl.ref, q)
       i <- i[i > 0]
       if (length(i) == 0) return(integer(0))
-      i[ivlToVecRange(ivl.ref, i[1], i[1]) == q]
+      i[ivlAccAt(ivl.ref, i[1]) == q]
     }
     p.beg.acc = p.beg
     p.end.acc = p.end
@@ -123,9 +123,11 @@ getRegion_n <- function(i.chr, acc, p.beg, p.end,
       return(NULL)
     }
     
-    v <- ivlToVecRange(ivl.ref, p.beg, p.end)
-    v <- v[v != 0]
-    if (is.unsorted(v)) stop("The region is not in one synteny block")
+    # Values of the window go up: inside intervals they do, check between them
+    ivl.win = ivlKeep(ivl.ref, data.frame(beg = p.beg, end = p.end))
+    v.beg = ivlVBeg(ivl.win)
+    v.end = v.beg + ivl.win$len - 1
+    if (any(v.beg[-1] < v.end[-length(v.end)])) stop("The region is not in one synteny block")
     
   }
   

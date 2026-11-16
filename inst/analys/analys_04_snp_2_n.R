@@ -263,8 +263,7 @@ for (s.comb in s.combinations) {
     stop(sprintf("Combination file does not exist: %s", file.comb))
   }
   
-  pos.acc = h5VecRead(file.comb, acc)
-  pos.acc = pos.acc[pos]
+  pos.acc = ivlAccAt(h5IvlRead(file.comb, acc), pos)
   snp.val.acc = snp.val[pos.acc != 0, , drop = FALSE]
   snp.ref.acc = snp.val.acc[, acc]
   pos.acc = abs(pos.acc[pos.acc != 0])

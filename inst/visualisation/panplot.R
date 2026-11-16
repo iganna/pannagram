@@ -42,6 +42,41 @@ getBlocks <- function(v, f.split = T, len.min = 10000){
   v.b[,'beg'] = v[v.b[,'beg']]
   v.b[,'end'] = v[v.b[,'end']]
   
+  df = getBlocksMerge(v.b, len.min = len.min)
+  return(df)
+}
+
+#' Blocks from the interval table of an accession (getBlocks without the vector)
+#'
+#' The runs of getBlocks (continuous in the pangenome and in the own genome) are
+#' exactly the rows of the interval table.
+#' @export
+getBlocks_n <- function(ivl, f.split = T, len.min = 10000){
+  
+  if(nrow(ivl) == 0){
+    return(data.frame(own.b = numeric(), own.e = numeric(),
+                      pan.b = numeric(), pan.e = numeric(), dir = numeric()))
+  }
+  
+  v.beg = as.numeric(ivl$delta) * as.numeric(ivl$acc.beg)
+  pan.beg = as.numeric(ivl$pan.beg)
+  pan.end = pan.beg + ivl$len - 1
+  
+  # beg and end - values in own accession, signed
+  # v.beg - v.end - pangenome coordinate, signed
+  v.b = data.frame(beg   = v.beg,
+                   end   = v.beg + ivl$len - 1,
+                   len   = pan.end - pan.beg + 1,
+                   v.beg = pan.beg * sign(v.beg),
+                   v.end = pan.end * sign(v.beg))
+  
+  df = getBlocksMerge(v.b, len.min = len.min)
+  return(df)
+}
+
+#' Merge runs into blocks (the common part of getBlocks and getBlocks_n)
+getBlocksMerge <- function(v.b, len.min = 10000){
+  
   # Ranking by own genome positions
   # vals <- c(abs(v.b$beg), abs(v.b$end))
   vals <- c(v.b$beg, v.b$end)

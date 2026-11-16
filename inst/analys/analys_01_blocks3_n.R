@@ -100,11 +100,9 @@ if(!file.exists(file.blocks)){
     
     processAcc <- function(acc) {
       pokaz('Accession', acc)
-      v <- h5VecRead(file.comb.in, acc)
+      ivl <- h5IvlRead(file.comb.in, acc)
       
-      # save(list = ls(), file = "tmp_workspace_acc.RData")
-      
-      df.acc <- getBlocks(v, f.split = FALSE)
+      df.acc <- getBlocks_n(ivl, f.split = FALSE)
       if(nrow(df.acc) == 0) {
         return(NULL) 
       }
