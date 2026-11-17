@@ -746,6 +746,16 @@ source $INSTALLED_PATH/utils/chunk_step_done.sh
 # └───────────────────────────────────────────────────────────────────────────┘
 # Blast parts on the reference genome
 
+# Aligner for the parts and the gaps steps: BLAST (default) or FastGA.
+# PANNAGRAM_ALIGNER=fastga runs the *_ga.sh twins, which write the same
+# BLAST-format tables, so everything downstream is unchanged.
+if [ "${PANNAGRAM_ALIGNER}" == "fastga" ]; then
+    aln_suffix="_ga"
+    with_level 1 pokaz_message "Aligner: FastGA"
+else
+    aln_suffix=""
+fi
+
 with_level 1 pokaz_stage "Step ${step_num}. BLAST parts against the reference genome."
 for ref0 in "${refs_all[@]}"; do
 
@@ -797,7 +807,7 @@ for ref0 in "${refs_all[@]}"; do
         # Iterate over each file and create the database
         for file in "${files[@]}"; do
             # Check if the BLAST database files already exist
-            if [ ! -f "${file}.nin" ]; then
+            if [ -z "${aln_suffix}" ] && [ ! -f "${file}.nin" ]; then
                 makeblastdb -in ${file} -dbtype nucl > /dev/null
             fi
         done
@@ -807,7 +817,7 @@ for ref0 in "${refs_all[@]}"; do
         with_level 2 pokaz_message "Run BLAST."    
 
         # Blast parts on the reference genome
-        $INSTALLED_PATH/pangen/query_03_blast_parts.sh \
+        $INSTALLED_PATH/pangen/query_03_blast_parts${aln_suffix}.sh \
                 -path_chrom ${path_chrom} \
                 -path_parts ${path_parts} \
                 -path_result ${path_blast_parts} \
@@ -1057,7 +1067,7 @@ for ref0 in "${refs_all[@]}"; do
         fi  
 
         # Run BLAST for gaps
-        $INSTALLED_PATH/pangen/synteny_04_blast_gaps.sh \
+        $INSTALLED_PATH/pangen/synteny_04_blast_gaps${aln_suffix}.sh \
                 -path_gaps ${path_gaps} \
                 -cores ${cores} \
                 -log_path ${path_log_step} \
