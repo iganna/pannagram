@@ -1,28 +1,16 @@
-# Alignment of the members of an SV family and the consensus of the family.
-#
-# The orientation of an SV in the pangenome is arbitrary, and its boundaries do
-# not have to coincide with the boundaries of the mobile element: some copies
-# carry a piece of the flanking sequence, some are truncated. So the members are
-# first brought to one strand, then aligned, and then the alignment is trimmed by
-# the coverage of its columns - the step of the coverage shows where the element
-# actually begins and ends.
+# Alignment of SV families, their consensus, boundaries and TSD
 
+# ***********************************************************************
+# ---- Alignment and consensus ----
 
-#' Bring the members of a family to one strand by k-mers
+#' Orient Members of a Family by K-mers
 #'
-#' A fallback for \code{\link{getComponentSequences}}, which is the main way to
-#' orient the members: it takes the strand from the nestedness table, where it has
-#' already been computed by the similarity search, and propagates it along the
-#' edges of the component. This function needs nothing but the sequences
-#' themselves, and is used when the nestedness table is not available or when the
-#' members of the family are not connected in it.
+#' This function brings the members of a family to one strand by the number of k-mers
+#' shared with the reference. It is a fallback for \code{\link{getComponentSequences}},
+#' when the graph of the family is not available.
 #'
-#' The orientation is decided by the number of shared k-mers with the reference,
-#' counted over the whole sequence and not over the termini: truncated copies
-#' may have no termini at all.
-#'
-#' @param seqs Named vector of sequences.
-#' @param ref A single reference sequence; by default the longest member.
+#' @param seqs A named vector of sequences.
+#' @param ref A reference sequence; by default the longest member.
 #' @param k Length of the k-mer.
 #'
 #' @return A list with `seqs` (the sequences on one strand) and `strand`.
@@ -56,16 +44,15 @@ svFamilyOrient <- function(seqs, ref = NULL, k = 12){
 }
 
 
-#' Align a set of sequences with MAFFT
+#' Align Sequences with MAFFT
 #'
-#' @param seqs Named vector of sequences.
-#' @param path.work Directory for the temporary files.
-#' @param args Arguments of MAFFT. The default gap penalties are stricter than
-#' those of MAFFT itself: with a cheap gap the members of a family get torn into
-#' pieces scattered over the whole alignment, because a distant piece can always
-#' add a few matches. On a family of 16 members the default `--op 1.53` gives 241
-#' blocks of sequence, `--op 5` gives 166 and `--op 20` gives 101, but the last
-#' one starts to eat the edges of the alignment.
+#' This function aligns sequences with MAFFT and returns the alignment as a matrix.
+#' The default gap penalties are stricter than in MAFFT: with cheap gaps the members
+#' of a family are torn into pieces.
+#'
+#' @param seqs A named vector of sequences.
+#' @param path.work Directory for temporary files.
+#' @param args Arguments of MAFFT.
 #' @param bin Name or path of the MAFFT executable.
 #'
 #' @return A character matrix of the alignment, one row per sequence.
@@ -80,7 +67,7 @@ svAlnMafft <- function(seqs, path.work = tempdir(), args = '--op 5 --ep 0.2 --qu
   pref = tempfile(pattern = 'sv_aln_', tmpdir = path.work)
   file.in  = paste0(pref, '_in.fasta')
   file.out = paste0(pref, '_out.fasta')
-  on.exit(unlink(c(file.in, file.out)), add = TRUE)
+  on.exit(unlink(c(file.in, file.out)), add = T)
 
   writeFasta(seqs, file.in)
   status = system(paste(bin, args, shQuote(file.in), '>', shQuote(file.out)))
@@ -89,20 +76,18 @@ svAlnMafft <- function(seqs, path.work = tempdir(), args = '--op 5 --ep 0.2 --qu
   }
 
   mx = aln2mx(readFasta(file.out))
-  return(mx[names(seqs), , drop = FALSE])
+  return(mx[names(seqs), , drop = F])
 }
 
 
-#' Coverage of the columns of an alignment
+#' Coverage of Alignment Columns
 #'
-#' A sequence covers everything between its own beginning and its own end,
-#' the gaps inside it do not break the coverage: an internal deletion is a part
-#' of the sequence, while a gap at the edge only means that the sequence
-#' does not reach that far.
+#' This function counts how many sequences cover every column. A sequence covers
+#' everything between its first and its last nucleotide, internal gaps included.
 #'
 #' @param mx A character matrix of the alignment.
 #'
-#' @return An integer vector: the number of sequences covering every column.
+#' @return An integer vector with the coverage of every column.
 #'
 #' @author Anna A. Igolkina
 #' @export
@@ -120,50 +105,48 @@ svAlnCover <- function(mx){
 }
 
 
-#' Mask of the columns covered by every sequence
+#' Span of Sequences in an Alignment
+#'
+#' This function marks the columns between the first and the last nucleotide of
+#' every sequence, see \code{\link{svAlnCover}}.
 #'
 #' @param mx A character matrix of the alignment.
 #'
-#' @return A logical matrix of the size of `mx`: `TRUE` where the sequence
-#' reaches the column, see \code{\link{svAlnCover}}.
+#' @return A logical matrix of the size of `mx`.
 #'
 #' @author Anna A. Igolkina
 #' @export
 svAlnSpan <- function(mx){
 
-  span = matrix(FALSE, nrow(mx), ncol(mx), dimnames = dimnames(mx))
+  span = matrix(F, nrow(mx), ncol(mx), dimnames = dimnames(mx))
   for(i in seq_len(nrow(mx))){
     idx = which(mx[i, ] != '-')
     if(length(idx) == 0) next
-    span[i, idx[1]:idx[length(idx)]] = TRUE
+    span[i, idx[1]:idx[length(idx)]] = T
   }
 
   return(span)
 }
 
 
-#' Agreement of the sequences in the columns of an alignment
+#' Agreement in Alignment Columns
 #'
-#' Only the sequences that cover the column are taken into account,
-#' see \code{\link{svAlnCover}}.
-#'
-#' The diversity of a column is the share of its dominant *nucleotide*: an internal
-#' gap cannot win the column, it only tells that this sequence has a deletion here.
+#' This function computes the share of the dominant nucleotide in every column,
+#' among the sequences that cover the column.
 #'
 #' @param mx A character matrix of the alignment.
-#' @param use.gap Let an internal gap compete for the column together with the
-#' nucleotides; `FALSE` by default.
+#' @param use.gap Logical. Should an internal gap compete with nucleotides. Default is FALSE.
 #'
-#' @return A numeric vector: the share of the dominant nucleotide in every column.
+#' @return A numeric vector with the agreement in every column.
 #'
 #' @author Anna A. Igolkina
 #' @export
-svAlnAgree <- function(mx, use.gap = FALSE){
+svAlnAgree <- function(mx, use.gap = F){
 
   mx = toupper(mx)
-  mx[!svAlnSpan(mx)] = ''                   # outside of the sequence: not a variant
+  mx[!svAlnSpan(mx)] = ''   # outside of a sequence: not a variant
 
-  cnt = mx2profile(mx, gap.flag = use.gap)  # counts of A, C, G, T (and of the gap)
+  cnt = mx2profile(mx, gap.flag = use.gap)
   n = colSums(cnt)
   agree = ifelse(n > 0, apply(cnt, 2, max) / n, 0)
 
@@ -171,32 +154,29 @@ svAlnAgree <- function(mx, use.gap = FALSE){
 }
 
 
-#' Trim the edges of an alignment
+#' Trim Edges of an Alignment
 #'
-#' The edges of an alignment of the members of a family are ragged: the boundaries
-#' of an SV do not coincide with the boundaries of the element, so the first and
-#' the last columns are covered by a few members and disagree with each other.
-#' Both edges are trimmed inwards until a position that is covered by at least
-#' `min.cov` sequences and starts a window of `wnd` columns where every column
-#' agrees at the level of `min.agree`.
+#' This function trims both edges of an alignment inwards, up to the first window
+#' of `wnd` columns, where every column is covered by `min.cov` sequences and agrees
+#' at the level of `min.agree`.
 #'
 #' @param mx A character matrix of the alignment.
-#' @param min.cov Minimum number of sequences covering a column.
-#' @param wnd Size of the window that has to be clean.
-#' @param min.agree Minimum agreement in every column of the window.
+#' @param min.cov Minimum coverage of a column.
+#' @param wnd Size of the window.
+#' @param min.agree Minimum agreement in a column.
 #' @param use.gap Parameter of \code{\link{svAlnAgree}}.
 #'
 #' @return A list with the trimmed matrix `mx`, the profiles `cov` and `agree`
-#' of the initial alignment, and the boundaries `beg` and `end` of the trimmed part.
+#' and the boundaries `beg` and `end` of the trimmed part.
 #'
 #' @author Anna A. Igolkina
 #' @export
-svAlnTrim <- function(mx, min.cov = 3, wnd = 5, min.agree = 0.9, use.gap = FALSE){
+svAlnTrim <- function(mx, min.cov = 3, wnd = 5, min.agree = 0.9, use.gap = F){
 
   cov = svAlnCover(mx)
   agree = svAlnAgree(mx, use.gap = use.gap)
 
-  # an alignment of two sequences cannot be covered by three of them
+  # an alignment of two sequences cannot be covered by three
   min.cov = min(min.cov, nrow(mx))
 
   res = list(mx = NULL, cov = cov, agree = agree, beg = NA, end = NA)
@@ -206,33 +186,29 @@ svAlnTrim <- function(mx, min.cov = 3, wnd = 5, min.agree = 0.9, use.gap = FALSE
 
   good = (cov >= min.cov) & (agree >= min.agree)
 
-  # windows of wnd columns, all of them good
+  # windows where all the columns are good
   cs = cumsum(c(0, as.integer(good)))
   wnd.good = which((cs[(wnd + 1):(n + 1)] - cs[1:(n - wnd + 1)]) == wnd)
   if(length(wnd.good) == 0) return(res)
 
   res$beg = wnd.good[1]
   res$end = wnd.good[length(wnd.good)] + wnd - 1
-  res$mx = mx[, res$beg:res$end, drop = FALSE]
+  res$mx = mx[, res$beg:res$end, drop = F]
 
   return(res)
 }
 
 
-#' Consensus of an alignment
+#' Consensus of an Alignment
 #'
-#' In every column the most represented symbol among the sequences that cover
-#' the column wins, see \code{\link{svAlnCover}}. The gap votes together with
-#' the nucleotides: if most of the covering sequences have a deletion here, the
-#' column is a deletion, and it leaves the consensus afterwards. The sequences
-#' that do not reach the column do not vote at all - a leading or a trailing gap
-#' says nothing about what should be in the middle of the element.
+#' This function takes the most frequent symbol in every column among the sequences
+#' covering it. The gap votes as the fifth symbol: a column where most sequences
+#' have a deletion leaves the consensus. Leading and trailing gaps do not vote.
 #'
 #' @param mx A character matrix of the alignment.
 #'
-#' @return A list with the consensus `seq` (a string, gaps removed), `cons`
-#' (by columns, gaps kept), the coverage `cov` and the fraction `freq` of the
-#' winning symbol in every column.
+#' @return A list with the consensus `seq` (gaps removed), `cons` (by columns),
+#' the coverage `cov` and the share `freq` of the winning symbol.
 #'
 #' @author Anna A. Igolkina
 #' @export
@@ -241,8 +217,8 @@ svAlnCons <- function(mx){
   mx = toupper(mx)
   s.val = c('A', 'C', 'G', 'T', '-')
 
-  mx[!svAlnSpan(mx)] = ''                   # only the covering sequences vote
-  cnt = mx2profile(mx, gap.flag = TRUE)
+  mx[!svAlnSpan(mx)] = ''   # only covering sequences vote
+  cnt = mx2profile(mx, gap.flag = T)
 
   n = colSums(cnt)
   i.max = apply(cnt, 2, which.max)
@@ -256,24 +232,18 @@ svAlnCons <- function(mx){
 }
 
 
-#' Choose the representatives of a family
+#' Representatives of a Family
 #'
-#' Only the members connected to another member by an edge in both directions are
-#' taken: a one-sided edge means that one sequence is nested into the other, that
-#' is, they share a fragment rather than the whole element, and a set of such
-#' members does not align. Among those, the longest ones are taken.
+#' This function takes the longest members among those with a mutual edge in the
+#' graph of the family. A one-sided edge means nestedness, and the longest SVs
+#' are often composite.
 #'
-#' Length alone is a bad criterion: it does not agree with how well a member is
-#' connected in the graph of the family, and the longest SVs are often composite.
-#' Mutual edges cut those off, and the length then picks the most complete copies
-#' among the remaining ones.
+#' @param len Lengths of the members.
+#' @param n.repr Number of representatives.
+#' @param mutual A logical vector in the order of `len`: has the member a mutual edge;
+#' NULL if the graph is not available.
 #'
-#' @param len Lengths of the members of the family.
-#' @param n.repr Number of representatives to take.
-#' @param mutual Logical vector in the order of `len`: does the member have an
-#' edge in both directions; `NULL` if the graph is not available.
-#'
-#' @return Indices of the chosen members in `len`, sorted by decreasing length.
+#' @return Indices of the representatives in `len`, from the longest one.
 #'
 #' @author Anna A. Igolkina
 #' @export
@@ -282,31 +252,30 @@ svFamilyRepr <- function(len, n.repr = 20, mutual = NULL){
   keep = seq_along(len)
   if(!is.null(mutual)){
     k = which(mutual)
-    if(length(k) >= 2) keep = k     # without mutual edges the family is left as it is
+    if(length(k) >= 2) keep = k   # without mutual edges the family is left as it is
   }
 
-  ord = keep[order(len[keep], decreasing = TRUE)]
+  ord = keep[order(len[keep], decreasing = T)]
 
   return(ord[seq_len(min(length(ord), n.repr))])
 }
 
 
-#' Alignment and consensus of one SV family
+#' Alignment and Consensus of an SV Family
 #'
-#' Brings the members to one strand, aligns the (nearly) full-length ones,
-#' trims the alignment by the coverage and returns the consensus.
+#' This function orients the members of a family, aligns the representatives,
+#' trims the alignment and returns the consensus.
 #'
-#' @param seqs Named vector of the sequences of the members of one family.
-#' @param nestedness Table of the similarity search with the `strand` column,
-#' used by \code{\link{getComponentSequences}} to orient the members; without it
-#' the members are oriented by \code{\link{svFamilyOrient}}.
+#' @param seqs A named vector of the members.
+#' @param nestedness Table of the similarity search for \code{\link{getComponentSequences}};
+#' without it the members are oriented by \code{\link{svFamilyOrient}}.
 #' @param n.repr Maximum number of members to align.
-#' @param mutual Named logical vector, see \code{\link{svFamilyRepr}}.
+#' @param mutual A named logical vector, see \code{\link{svFamilyRepr}}.
 #' @param trim.cov,trim.wnd,trim.agree Parameters of \code{\link{svAlnTrim}}.
 #' @param path.work,mafft.args,mafft.bin Parameters of \code{\link{svAlnMafft}}.
 #'
 #' @return A list with the trimmed alignment `mx`, the consensus `cons`,
-#' the names `sv` of the aligned members, their strands and the coverage profile.
+#' the aligned members `sv`, their strands and the profiles.
 #'
 #' @author Anna A. Igolkina
 #' @export
@@ -316,12 +285,9 @@ svFamilyAln <- function(seqs, nestedness = NULL, n.repr = 20, mutual = NULL,
 
   if(length(seqs) < 2) return(NULL)
 
-  # ---- one strand ----
-  # The strand of every pair is already known from the similarity search, so the
-  # graph of the component is the first choice; k-mers are the fallback. The whole
-  # family is oriented and not only the members to be aligned: the longest members
-  # are often connected to each other only through the shorter ones, and a subset
-  # of them falls apart into several components.
+  # ---- One strand ----
+  # The whole family is oriented: the longest members are often connected
+  # only through the shorter ones
   seqs.ori = NULL
   method.ori = 'graph'
   if(!is.null(nestedness)){
@@ -335,7 +301,7 @@ svFamilyAln <- function(seqs, nestedness = NULL, n.repr = 20, mutual = NULL,
   strand = ifelse(toupper(seqs.ori) == toupper(seqs[names(seqs.ori)]), '+', '-')
   names(strand) = names(seqs.ori)
 
-  # ---- the members to align ----
+  # ---- Members to align ----
   idx = svFamilyRepr(nchar(seqs.ori), n.repr = n.repr, mutual = mutual[names(seqs.ori)])
   if(length(idx) < 2) return(NULL)
   seqs.ori = seqs.ori[idx]
@@ -362,32 +328,23 @@ svFamilyAln <- function(seqs, nestedness = NULL, n.repr = 20, mutual = NULL,
 }
 
 
-#' Support of a terminal repeat by the members of a family
+#' Terminal Repeat Supported by Family Members
 #'
-#' A copy of an element is often truncated and carries only one of the two arms
-#' of the terminal repeat. Asking every copy to show the whole repeat throws such
-#' copies away, although each of them is evidence for the family. And the other
-#' way round: the termini of the consensus of a long ragged family may come from
-#' a single member that reaches further than the others, and a repeat found there
-#' says nothing about the family.
+#' This function counts the members carrying the 5'- and the 3'-arm of a terminal
+#' inverted repeat separately: a truncated copy often has only one arm.
+#' The arms are taken from the consensus, or from the member with the strongest repeat.
 #'
-#' So the arms are counted separately: how many members carry the 5'-arm, how many
-#' carry the 3'-arm, and how many carry both. The family is accepted when one of
-#' the arms is present in at least `min.arm` members and at least `min.both`
-#' members carry the pair.
-#'
-#' @param seqs Named vector of the sequences of the members, on one strand.
-#' @param cons Consensus of the family; the candidate arms are taken from it, and
-#' if it carries no repeat, from the member with the strongest one.
-#' @param w Size of the terminal window to look for an arm in.
-#' @param min.id Minimum identity of an arm to the candidate.
-#' @param min.cov.arm Minimum share of the candidate arm that has to be covered.
-#' @param min.arm Minimum number of members carrying one of the arms.
-#' @param min.both Minimum number of members carrying both arms.
+#' @param seqs A named vector of the members, on one strand.
+#' @param cons Consensus of the family.
+#' @param w Size of the terminal window.
+#' @param min.id Minimum identity of an arm.
+#' @param min.cov.arm Minimum covered share of an arm.
+#' @param min.arm Minimum number of members with one of the arms.
+#' @param min.both Minimum number of members with both arms.
 #' @param tir.par Parameters of \code{\link{findTIR}}.
 #'
 #' @return A list with the arms, their source, the counts `n5`, `n3`, `n.both`
-#' and the verdict `tir`; or `NULL` if there is no candidate repeat at all.
+#' and the verdict `tir`; or NULL.
 #'
 #' @author Anna A. Igolkina
 #' @export
@@ -431,44 +388,27 @@ svFamilyArms <- function(seqs, cons, w = 150, min.id = 0.8, min.cov.arm = 0.7,
 }
 
 
-#' Are the two sequences a circular permutation of each other
+#' Circular Permutation of Two Sequences
 #'
-#' The boundaries of an SV do not have to fall at the boundaries of an element:
-#' when the element sits in a cluster of repeats, the caller may cut it at
-#' different points, and the copies come out rotated - the beginning of one is the
-#' end of the other. Such a pair covers each other completely in the similarity
-#' search (the hits simply come as two blocks), but no aligner can put them into
-#' one collinear alignment, and a family of them falls apart into a mosaic.
+#' This function checks whether two sequences are rotated relative to each other:
+#' the beginning of one is the end of the other. The shift between shared k-mers is
+#' taken modulo the length; for a rotated pair it is one value, and the rotation
+#' point has to be far from the termini, otherwise it is the indel drift of a collinear pair.
 #'
-#' The shift between the shared k-mers is taken modulo the length: for a rotated
-#' pair it is one and the same value, for an ordinary pair it is also one but
-#' without the wrap, and for unrelated sequences the shifts are scattered.
-#'
-#' Taken modulo the length, the shift is circular: `d` and `nb - d` are the same
-#' rotation seen from the two sides, so a shift of `nb - 4` is a shift of 4 and no
-#' rotation at all. Two collinear copies that differ by a few nucleotides of indel
-#' drift give exactly that, and because the drift makes `j - i` change sign along
-#' the sequence, a good share of the k-mers ends up on either side of zero - which
-#' `side` alone reads as a rotation point. The rotation point therefore also has to
-#' be far from the termini: the circular shift has to reach `min.shift` of the length.
-#'
-#' @param a,b Two sequences (strings).
+#' @param a,b Two sequences.
 #' @param k Length of the k-mer.
 #' @param tol Tolerance of the shift, in nucleotides.
-#' @param min.frac Minimum share of the shared k-mers agreeing on the shift.
-#' @param min.side Minimum share of the k-mers on the smaller side of the rotation
-#' point; below it the pair is collinear rather than rotated.
-#' @param min.shift Minimum circular shift, as a share of the length of `b`. It
-#' keeps the indel drift of a collinear pair from being read as a rotation.
+#' @param min.frac Minimum share of the k-mers agreeing on the shift.
+#' @param min.side Minimum share of the k-mers on the smaller side of the rotation point.
+#' @param min.shift Minimum circular shift, as a share of the length of `b`.
 #'
 #' @return A list with `perm`, the shift `shift`, its circular value `shift.circ`,
-#' the share `frac` of the agreeing k-mers and the share `side` of the smaller
-#' block; or `NULL` if there are no shared k-mers at all.
+#' the shares `frac` and `side`; or NULL if there are no shared k-mers.
 #'
 #' @author Anna A. Igolkina
 #' @export
 svPermuted <- function(a, b, k = 12, tol = 10, min.frac = 0.5, min.side = 0.15,
-                      min.shift = 0.05){
+                       min.shift = 0.05){
 
   a = toupper(a); b = toupper(b)
   na = nchar(a); nb = nchar(b)
@@ -477,26 +417,26 @@ svPermuted <- function(a, b, k = 12, tol = 10, min.frac = 0.5, min.side = 0.15,
   ka = substring(a, 1:(na - k + 1), k:na)
   kb = substring(b, 1:(nb - k + 1), k:nb)
   pos.b = split(seq_along(kb), kb)
-  pos.b = pos.b[lengths(pos.b) == 1]              # unique k-mers only: no tandem noise
+  pos.b = pos.b[lengths(pos.b) == 1]   # unique k-mers only
   hit = pos.b[ka]
   keep = lengths(hit) == 1
   if(sum(keep) < 10) return(NULL)
 
   i = which(keep)
-  j = unlist(hit[keep], use.names = FALSE)
-  d = (j - i) %% nb                               # the shift modulo the length
+  j = unlist(hit[keep], use.names = F)
+  d = (j - i) %% nb
 
-  # the dominant shift, with the tolerance
+  # the dominant shift
   br = round(d / tol)
   tb = table(br)
   d.best = as.numeric(names(tb)[which.max(tb)]) * tol
   ok = abs(((d - d.best + nb/2) %% nb) - nb/2) <= tol
 
-  # where the rotation point is: the shift wraps around the end of b
+  # the rotation point: the shift wraps around the end of b
   wrap = (j[ok] < i[ok])
   side = min(mean(wrap), 1 - mean(wrap))
 
-  # the shift is circular, so a shift of nb - 4 is a shift of 4
+  # a shift of nb - 4 is a shift of 4
   shift.circ = min(d.best, nb - d.best)
 
   res = list(shift = d.best, shift.circ = shift.circ, frac = mean(ok), side = side,
@@ -507,14 +447,13 @@ svPermuted <- function(a, b, k = 12, tol = 10, min.frac = 0.5, min.side = 0.15,
 }
 
 
-#' Share of rotated pairs among the members of a family
+#' Share of Rotated Pairs in a Family
 #'
-#' @param seqs Named vector of the sequences of the members.
+#' @param seqs A named vector of the members.
 #' @param n.max Maximum number of members to compare pairwise.
 #' @param ... Parameters of \code{\link{svPermuted}}.
 #'
-#' @return A list with the number of compared pairs, the number of rotated ones
-#' and their share.
+#' @return A list with the numbers of compared and rotated pairs and their share.
 #'
 #' @author Anna A. Igolkina
 #' @export
@@ -537,27 +476,20 @@ svFamilyPermuted <- function(seqs, n.max = 12, ...){
 }
 
 
-#' Structural order of a family, with the rotated families set apart
+#' Structural Order of a Family with Rotated Members
 #'
-#' Before looking for the termini it is worth asking whether the family has
-#' termini at all. When the members are rotated relative to each other (see
-#' \code{\link{svPermuted}}), no consensus of them means anything: the alignment
-#' falls apart into a mosaic, the consensus comes out longer than any member, and
-#' its ends belong to no one. Such families are given their own class instead of
-#' being classified by the termini of an artefact.
+#' This function classifies the consensus by \code{\link{svTeOrder}} and calls the
+#' family `Rearranged` when its members are rotated, but only if the consensus has
+#' shown nothing more specific: LTR > TIR > Helitron > Rearranged > LINE_like.
 #'
-#' @param seqs Named vector of the sequences of the members, on one strand.
+#' @param seqs A named vector of the members, on one strand.
 #' @param cons Consensus of the family.
-#' @param max.perm Share of rotated pairs above which the family is called
-#' `Rearranged` -- but only when the consensus has shown nothing more specific,
-#' see the hierarchy LTR > TIR > Helitron > Rearranged > LINE_like. A rotated
-#' family always gets `rotated members` in its `note`, whatever the class.
+#' @param max.perm Share of rotated pairs above which the family is rotated.
 #' @param perm.par Parameters of \code{\link{svFamilyPermuted}}.
 #' @param ... Parameters of \code{\link{svTeOrder}}.
 #'
 #' @return A one-row data frame of \code{\link{svTeOrder}} with the columns
-#' `perm.frac` and `perm.pairs` added; the class is `Rearranged` when the members
-#' are rotated.
+#' `perm.frac` and `perm.pairs`.
 #'
 #' @author Anna A. Igolkina
 #' @export
@@ -569,12 +501,6 @@ svFamilyOrder <- function(seqs, cons, max.perm = 0.2, perm.par = list(), ...){
   res$perm.frac = round(pm$frac, 3)
   res$perm.pairs = pm$n.pairs
 
-  # Rearranged has its place in the same hierarchy as the rest:
-  # LTR > TIR > Helitron > Rearranged > LINE_like. A family whose consensus carries
-  # a terminal repeat or a Helitron hairpin is named by it even when some of its
-  # members are rotated -- the signature is the specific evidence and the rotation
-  # is not. Below them the rotation is worth more than a poly-A tail, so it takes
-  # over LINE_like and unknown.
   if((pm$frac > max.perm) && (res$te.class %in% c('LINE_like', 'unknown'))){
     res$te.class = 'Rearranged'
   }
@@ -586,17 +512,16 @@ svFamilyOrder <- function(seqs, cons, max.perm = 0.2, perm.par = list(), ...){
 }
 
 
-#' Distance between the members of an alignment
+# ***********************************************************************
+# ---- Subfamilies ----
+
+#' Distance between Aligned Members
 #'
-#' Two members are compared only where both of them are: outside of its span
-#' a sequence has no say, see \code{\link{svAlnSpan}}. A mismatch is one
-#' difference, and a run of columns where only one of the two has a gap is one
-#' difference too, whatever its length: a deletion of a hundred nucleotides is
-#' one event, not a hundred.
+#' This function compares two members only where both of them are. A mismatch is
+#' one difference, and a run of gaps in one of the members is one difference too.
 #'
 #' @param mx A character matrix of the alignment.
-#' @param min.overlap Minimum number of columns where both members have a
-#' nucleotide; below it the pair cannot be compared and gets the distance of 1.
+#' @param min.overlap Minimum number of shared nucleotide columns; below it the distance is 1.
 #'
 #' @return A symmetric matrix of distances between the rows of `mx`.
 #'
@@ -626,7 +551,7 @@ svAlnDist <- function(mx, min.overlap = 50){
     # columns where both have a gap do not break a run of an indel
     keep = both & (is.nt[i, ] | is.nt[j, ])
     x = xor(is.nt[i, keep], is.nt[j, keep])
-    n.indel = sum(diff(c(FALSE, x)) == 1)
+    n.indel = sum(diff(c(F, x)) == 1)
 
     d[i, j] = d[j, i] = (n.mism + n.indel) / (n.nt + n.indel)
   }
@@ -635,21 +560,17 @@ svAlnDist <- function(mx, min.overlap = 50){
 }
 
 
-#' Split the members of an aligned family into subfamilies
+#' Split a Family into Subfamilies
 #'
-#' A family built by the similarity of pairs can join several subfamilies through
-#' the members that are close to both of them. The consensus of such a family is
-#' a chimera that exists in none of the copies, so the members are clustered by
-#' \code{\link{svAlnDist}} and the consensus is built for every cluster separately.
+#' This function clusters the aligned members by \code{\link{svAlnDist}}.
 #'
 #' @param mx A character matrix of the alignment.
-#' @param max.dist Height at which the tree of the members is cut.
-#' @param min.size Minimum number of members in a subfamily; the members of
-#' smaller clusters get `NA` and are left to be assigned later.
+#' @param max.dist Height to cut the tree.
+#' @param min.size Minimum size of a subfamily; members of smaller clusters get NA.
 #' @param min.overlap Parameter of \code{\link{svAlnDist}}.
 #'
 #' @return An integer vector named by the rows of `mx`: the subfamily of every
-#' member, the largest subfamily first.
+#' member, the largest one first.
 #'
 #' @author Anna A. Igolkina
 #' @export
@@ -664,7 +585,7 @@ svFamilySplit <- function(mx, max.dist = 0.1, min.size = 2, min.overlap = 50){
   n.cl = table(cl)
   big = as.integer(names(n.cl)[n.cl >= min.size])
   if(length(big) == 0) return(one)
-  big = big[order(n.cl[as.character(big)], decreasing = TRUE)]
+  big = big[order(n.cl[as.character(big)], decreasing = T)]
 
   res = match(cl, big)
   names(res) = rownames(mx)
@@ -673,17 +594,16 @@ svFamilySplit <- function(mx, max.dist = 0.1, min.size = 2, min.overlap = 50){
 }
 
 
-#' Align a set of sequences to a reference with MAFFT
+#' Align Sequences to a Reference with MAFFT
 #'
-#' The sequences are added to the reference one by one and are not aligned to
-#' each other, so the result grows linearly with their number and a truncated
-#' copy does not pull the others apart.
+#' This function adds sequences to the reference one by one (`--addfragments`),
+#' they are not aligned to each other.
 #'
-#' @param ref A single named reference sequence.
-#' @param seqs Named vector of sequences.
+#' @param ref A named reference sequence.
+#' @param seqs A named vector of sequences.
 #' @param path.work,args,bin Parameters of \code{\link{svAlnMafft}}.
 #'
-#' @return A character matrix of the alignment; the reference is one of the rows.
+#' @return A character matrix of the alignment, the reference is the first row.
 #'
 #' @author Anna A. Igolkina
 #' @export
@@ -698,7 +618,7 @@ svAlnMafftAdd <- function(ref, seqs, path.work = tempdir(), args = '--op 5 --ep 
   file.ref = paste0(pref, '_ref.fasta')
   file.add = paste0(pref, '_add.fasta')
   file.out = paste0(pref, '_out.fasta')
-  on.exit(unlink(c(file.ref, file.add, file.out)), add = TRUE)
+  on.exit(unlink(c(file.ref, file.add, file.out)), add = T)
 
   writeFasta(ref, file.ref)
   writeFasta(seqs, file.add)
@@ -709,22 +629,20 @@ svAlnMafftAdd <- function(ref, seqs, path.work = tempdir(), args = '--op 5 --ep 
   }
 
   mx = aln2mx(readFasta(file.out))
-  return(mx[c(names(ref), names(seqs)), , drop = FALSE])
+  return(mx[c(names(ref), names(seqs)), , drop = F])
 }
 
 
-#' Identity of the members to the reference row of an alignment
+#' Identity to the Reference Row
 #'
-#' Only the columns where both the member and the reference are, see
-#' \code{\link{svAlnSpan}}, are taken: a flank of the member beyond the element
-#' does not lower its identity, and a truncated member is not punished for the
-#' part it does not have - that part goes to the coverage instead.
+#' This function computes the identity of every member to the reference row,
+#' only where both of them are; the part of the reference not covered goes to the coverage.
 #'
 #' @param mx A character matrix of the alignment.
 #' @param ref Name of the reference row.
 #'
-#' @return A data frame with the identity `ident` of every member to the
-#' reference and the share `cov` of the reference it covers.
+#' @return A data frame with the identity `ident` and the coverage `cov` of the
+#' reference for every member.
 #'
 #' @author Anna A. Igolkina
 #' @export
@@ -736,7 +654,7 @@ svAlnIdent <- function(mx, ref){
   r.nt = (r != '-')
 
   rows = setdiff(rownames(mx), ref)
-  res = data.frame(sv = rows, ident = 0, cov = 0, stringsAsFactors = FALSE)
+  res = data.frame(sv = rows, ident = 0, cov = 0, stringsAsFactors = F)
   for(k in seq_along(rows)){
     s = mx[rows[k], ]
     keep = span[rows[k], ] & span[ref, ] & ((s != '-') | r.nt)
@@ -749,17 +667,15 @@ svAlnIdent <- function(mx, ref){
 }
 
 
-#' Assign the members of a family to the consensus sequences of its subfamilies
+#' Assign Members to Subfamilies
 #'
-#' @param seqs Named vector of the sequences of the members, on one strand.
-#' @param cons Named vector of the consensus sequences of the subfamilies.
-#' @param min.ident Minimum identity to the best consensus; a member below it
-#' stays unassigned.
+#' @param seqs A named vector of the members, on one strand.
+#' @param cons A named vector of the consensus sequences of subfamilies.
+#' @param min.ident Minimum identity to the best consensus; below it the member stays unassigned.
 #' @param path.work,mafft.args,mafft.bin Parameters of \code{\link{svAlnMafftAdd}}.
 #'
-#' @return A list with the table `best` (the subfamily, the identity and the
-#' coverage of every member, in the order of `seqs`) and the alignments `aln`
-#' of all the members to every consensus.
+#' @return A list with the table `best` (subfamily, identity and coverage of every
+#' member) and the alignments `aln` to every consensus.
 #'
 #' @author Anna A. Igolkina
 #' @export
@@ -773,13 +689,13 @@ svFamilyAssign <- function(seqs, cons, min.ident = 0.7,
   for(k in names(cons)){
     mx = svAlnMafftAdd(setNames(cons[[k]], name.ref), seqs,
                        path.work = path.work, args = mafft.args, bin = mafft.bin)
-    aln[[k]] = mx[rownames(mx) != name.ref, , drop = FALSE]
+    aln[[k]] = mx[rownames(mx) != name.ref, , drop = F]
     id = svAlnIdent(mx, name.ref)
     id$subfam = k
     tab = rbind(tab, id)
   }
 
-  # the closest consensus wins, the more complete copy of it on a tie
+  # the closest consensus wins, the more complete copy on a tie
   tab = tab[order(tab$sv, -tab$ident, -tab$cov), ]
   best = tab[!duplicated(tab$sv), ]
   best$subfam[best$ident < min.ident] = NA
@@ -789,21 +705,19 @@ svFamilyAssign <- function(seqs, cons, min.ident = 0.7,
 }
 
 
-#' Consensus of the members aligned to a reference
+#' Consensus of Members Aligned to a Reference
 #'
-#' @param mx A character matrix of the members aligned to the reference by
-#' \code{\link{svAlnMafftAdd}}, the reference row removed.
-#' @param min.len Minimum length of the trimmed consensus; a shorter one is
-#' replaced by the untrimmed.
+#' @param mx A character matrix from \code{\link{svAlnMafftAdd}}, without the reference row.
+#' @param min.len Minimum length of the trimmed consensus; a shorter one is replaced by the untrimmed.
 #' @param trim.cov,trim.wnd,trim.agree,use.gap Parameters of \code{\link{svAlnTrim}}.
 #'
-#' @return The consensus sequence (a string).
+#' @return The consensus sequence.
 #'
 #' @author Anna A. Igolkina
 #' @export
-svAlnConsTrim <- function(mx, min.len = 40, trim.cov = 3, trim.wnd = 5, trim.agree = 0.7, use.gap = TRUE){
+svAlnConsTrim <- function(mx, min.len = 40, trim.cov = 3, trim.wnd = 5, trim.agree = 0.7, use.gap = T){
 
-  mx = mx[, colSums(mx != '-') > 0, drop = FALSE]
+  mx = mx[, colSums(mx != '-') > 0, drop = F]
   tr = svAlnTrim(mx, min.cov = trim.cov, wnd = trim.wnd, min.agree = trim.agree, use.gap = use.gap)
   s.cons = if(is.null(tr$mx)) '' else svAlnCons(tr$mx)$seq
   if(nchar(s.cons) < min.len) s.cons = svAlnCons(mx)$seq
@@ -812,46 +726,36 @@ svAlnConsTrim <- function(mx, min.len = 40, trim.cov = 3, trim.wnd = 5, trim.agr
 }
 
 
-#' Refine the consensus sequences of the subfamilies by all their members
+#' Refine Consensus Sequences of Subfamilies
 #'
-#' The first consensus is built from the representatives only, and it is only as
-#' good as their alignment. So every member is aligned to every consensus,
-#' assigned to the closest one, and the consensus is called again from the members
-#' assigned to it. The coordinates of the new alignment are those of the old
-#' consensus, so an error of the first alignment is voted out by the copies, and
-#' an end that the representatives did not reach can grow if the copies agree there.
-#' The rounds go on until the consensus sequences do not change.
+#' This function aligns all the members to every consensus, assigns them to the
+#' closest one and calls the consensus again, until it does not change. A subfamily
+#' with fewer than `min.members` members is dropped.
 #'
-#' A subfamily that keeps fewer than `min.members` members is dropped, and its
-#' members go to the closest of the remaining ones in the next round.
-#'
-#' @param seqs Named vector of the sequences of the members, on one strand.
-#' @param cons Named vector of the initial consensus sequences of the subfamilies.
+#' @param seqs A named vector of the members, on one strand.
+#' @param cons A named vector of the initial consensus sequences.
 #' @param n.iter Maximum number of rounds.
-#' @param n.max Maximum number of members that vote in a round, the longest ones;
-#' all the members are assigned in the last pass anyway.
-#' @param min.members Minimum number of members of a subfamily.
+#' @param n.max Maximum number of the longest members voting in a round.
+#' @param min.members Minimum number of members in a subfamily.
 #' @param min.ident Parameter of \code{\link{svFamilyAssign}}.
 #' @param min.len,trim.cov,trim.wnd,trim.agree,use.gap Parameters of \code{\link{svAlnConsTrim}}.
 #' @param path.work,mafft.args,mafft.bin Parameters of \code{\link{svAlnMafftAdd}}.
 #'
-#' @return A list with the refined consensus sequences `cons`, the table `best`
-#' of \code{\link{svFamilyAssign}} for all the members, the number of rounds
-#' `n.iter` and the flag `converged`.
+#' @return A list with the consensus sequences `cons`, the table `best` for all
+#' the members, the number of rounds `n.iter` and `converged`.
 #'
 #' @author Anna A. Igolkina
 #' @export
 svFamilyRefine <- function(seqs, cons, n.iter = 3, n.max = 100, min.members = 3, min.ident = 0.7,
-                           min.len = 40, trim.cov = 3, trim.wnd = 5, trim.agree = 0.7, use.gap = TRUE,
+                           min.len = 40, trim.cov = 3, trim.wnd = 5, trim.agree = 0.7, use.gap = T,
                            path.work = tempdir(), mafft.args = '--op 5 --ep 0.2 --quiet', mafft.bin = 'mafft'){
 
-  seqs.vote = seqs[order(nchar(seqs), decreasing = TRUE)]
+  seqs.vote = seqs[order(nchar(seqs), decreasing = T)]
   seqs.vote = seqs.vote[seq_len(min(length(seqs.vote), n.max))]
 
-  # a family smaller than min.members has nothing to drop
   min.members = min(min.members, length(seqs.vote))
 
-  converged = FALSE
+  converged = F
   i.iter = 0
   for(i.iter in seq_len(n.iter)){
     as = svFamilyAssign(seqs.vote, cons, min.ident = min.ident,
@@ -861,7 +765,7 @@ svFamilyRefine <- function(seqs, cons, n.iter = 3, n.max = 100, min.members = 3,
     for(k in names(cons)){
       sv.k = as$best$sv[which(as$best$subfam == k)]
       if(length(sv.k) < min.members) next
-      cons.new[k] = svAlnConsTrim(as$aln[[k]][sv.k, , drop = FALSE], min.len = min.len,
+      cons.new[k] = svAlnConsTrim(as$aln[[k]][sv.k, , drop = F], min.len = min.len,
                                   trim.cov = trim.cov, trim.wnd = trim.wnd,
                                   trim.agree = trim.agree, use.gap = use.gap)
     }
@@ -880,39 +784,25 @@ svFamilyRefine <- function(seqs, cons, n.iter = 3, n.max = 100, min.members = 3,
 
 
 # ***********************************************************************
-# ---- Boundaries of the consensus by its copies in the genome ----
+# ---- Boundaries and TSD by copies in the genome ----
 
-
-#' Boundaries of the element in an alignment of extended copies
+#' Boundaries of an Element among Its Copies
 #'
-#' The copies are taken with their flanks, so the element is the block of the
-#' alignment where the copies agree, and the flanks are where they do not: every
-#' copy sits in its own place of the genome. A column is good if it is covered by
-#' at least `min.cov` copies and its dominant nucleotide is carried by at least
-#' `min.agree` of them. A gap is counted among the copies but cannot be dominant,
-#' so a column where most copies have a gap is not good: in a block of unrelated
-#' flanks the aligner often stacks the gaps, and such a column agrees on nothing.
-#'
-#' The coverage has to be a share of all the copies and not only a number: at the
-#' edges of the alignment one or two copies remain, and they agree with themselves.
-#' The agreement has to be well above what the aligner makes of unrelated
-#' sequences: it pulls them together, and with a few copies their columns agree
-#' at the level of 0.6 just by that.
-#'
-#' The element begins at the first good column of the first window of `wnd`
-#' columns with at least `wnd.good` good ones, and ends at the last good column
-#' of the last such window.
+#' This function finds the block of an alignment of copies with flanks, where the
+#' copies agree. A column is good if it is covered by at least `min.cov` copies
+#' (and `min.cov.frac` of all) and its dominant nucleotide has the share `min.agree`.
+#' The element spans from the first to the last window of `wnd` columns with
+#' `wnd.good` good ones.
 #'
 #' @param mx A character matrix of the alignment.
-#' @param min.cov Minimum number of copies covering a column.
-#' @param min.cov.frac Minimum share of the copies covering a column.
-#' @param min.agree Minimum share of the dominant nucleotide among the covering copies.
+#' @param min.cov Minimum coverage of a column.
+#' @param min.cov.frac Minimum coverage of a column, as a share of the copies.
+#' @param min.agree Minimum share of the dominant nucleotide.
 #' @param wnd Size of the window.
 #' @param wnd.good Minimum number of good columns in the window.
 #'
-#' @return A list with the boundaries `beg` and `end` (columns), the coverage
-#' `cov`, the agreement `agree` and the mask `good` of the columns, and the
-#' coverage `min.cov` actually required; or `NULL`.
+#' @return A list with the boundaries `beg` and `end`, the profiles `cov`, `agree`
+#' and `good`, and the required coverage `min.cov`; or NULL.
 #'
 #' @author Anna A. Igolkina
 #' @export
@@ -923,7 +813,7 @@ svAlnBounds <- function(mx, min.cov = 3, min.cov.frac = 0.5, min.agree = 0.75, w
 
   cov = svAlnCover(mx)
   mx[!svAlnSpan(mx)] = ''
-  cnt = mx2profile(mx, gap.flag = FALSE)
+  cnt = mx2profile(mx, gap.flag = F)
   agree = ifelse(cov > 0, apply(cnt, 2, max) / cov, 0)
   good = (cov >= min.cov) & (agree >= min.agree)
 
@@ -943,85 +833,337 @@ svAlnBounds <- function(mx, min.cov = 3, min.cov.frac = 0.5, min.agree = 0.75, w
 }
 
 
-#' Boundaries of the element in every row of an alignment
+#' Boundaries of an Element in Every Row
 #'
 #' @param mx A character matrix of the alignment.
 #' @param beg,end Boundaries of the element (columns).
 #'
 #' @return A data frame with the first `beg` and the last `end` nucleotide of the
-#' element in every sequence; `end < beg` if the sequence has nothing there.
+#' element in every sequence.
 #'
 #' @author Anna A. Igolkina
 #' @export
 svAlnRowBounds <- function(mx, beg, end){
 
   is.nt = (mx != '-')
-  n.before = if(beg > 1) rowSums(is.nt[, 1:(beg - 1), drop = FALSE]) else rep(0, nrow(mx))
-  n.upto = rowSums(is.nt[, 1:end, drop = FALSE])
+  n.before = if(beg > 1) rowSums(is.nt[, 1:(beg - 1), drop = F]) else rep(0, nrow(mx))
+  n.upto = rowSums(is.nt[, 1:end, drop = F])
 
-  return(data.frame(sv = rownames(mx), beg = n.before + 1, end = n.upto, stringsAsFactors = FALSE))
+  return(data.frame(sv = rownames(mx), beg = n.before + 1, end = n.upto, stringsAsFactors = F))
 }
 
 
-#' Target site duplication at the boundaries of the copies
+#' Target Site Duplication of a Family
 #'
-#' A TSD is the same short sequence right before the element and right after it.
-#' A random match of length `k` happens with the probability of `p^k`, where `p`
-#' is the chance that two nucleotides of the flanks are the same: 1/4 for a uniform
-#' composition and more in an AT-rich genome, so it is taken from the flanks
-#' themselves. For one copy a short TSD means nothing, but for a family it does:
-#' the copies sit in different places, and their flanks agree only by chance.
-#' The number of copies with a TSD of length `k` is compared with the binomial
-#' expectation, and the TSD is accepted when the expected number of such results
-#' over all the lengths and shifts tried is below `alpha`.
+#' This function looks for a TSD: the same `k` nucleotides right before and right
+#' after the element. Both boundaries are shifted by up to `max.shift`, all lengths
+#' are tried, and the strongest TSD by the binomial test wins (the chance of a match
+#' is taken from the composition of the flanks). Only different TSDs are counted:
+#' a piece of the element is the same in all the copies, a true TSD is not.
+#' A TSD of `k.mism` or more nucleotides may carry one internal mismatch.
 #'
-#' The boundaries of the element are known up to a few nucleotides, so both of
-#' them are shifted by up to `max.shift`, and the shift with the strongest TSD
-#' tells where the element really begins and ends. A TSD of length `k` implies the
-#' one of length `k - 1`, so the longest length still supported wins by itself.
+#' If nothing is found, a TSD of up to `k.same` nucleotides, the same in all the
+#' copies (TA of Tc1/mariner, TWA of PIF/Harbinger), is counted by copies, if the
+#' `n.out` flank nucleotides outside of it agree on average less than `max.out`.
 #'
-#' @param seqs Named vector of the copies with their flanks.
+#' @param seqs A named vector of the copies with flanks.
 #' @param b5,b3 The first and the last nucleotide of the element in every copy.
-#' @param k.min,k.max Range of the length of the TSD.
+#' @param k.min,k.max Range of the TSD length.
 #' @param max.shift Maximum shift of a boundary.
+#' @param k.mism Minimum length of a TSD with a mismatch.
+#' @param min.n Minimum number of different TSDs (copies for a short TSD).
+#' @param k.same Maximum length of a TSD the same in all the copies.
+#' @param n.out Number of flank nucleotides checked outside of such a TSD.
+#' @param max.out Maximum average agreement of these nucleotides.
 #' @param alpha Threshold of the expected number of chance results.
 #'
 #' @return A list with the length `k`, the shifts `shift5` and `shift3`, the most
-#' frequent TSD `tsd`, the number of copies `n.tsd` that carry it, the number of
-#' copies `n` and the expected number `e` of chance results; or `NULL`.
+#' frequent TSD `tsd`, the number `n.tsd` of different TSDs (copies for a short TSD),
+#' the mismatches `n.mism`, the number of copies `n` and the expectation `e`; or NULL.
 #'
 #' @author Anna A. Igolkina
 #' @export
-svFindTSD <- function(seqs, b5, b3, k.min = 2, k.max = 20, max.shift = 3, alpha = 0.01){
+svFindTSD <- function(seqs, b5, b3, k.min = 2, k.max = 20, max.shift = 3, k.mism = 4, min.n = 3,
+                      k.same = 3, n.out = 3, max.out = 0.75, alpha = 0.01){
 
   seqs = toupper(seqs)
   n = length(seqs)
   shifts = -max.shift:max.shift
-  n.tests = length(shifts)^2 * (k.max - k.min + 1)
+  n.tests = length(shifts)^2 * sum(ifelse(k.min:k.max >= k.mism, 2, 1))
 
+  # chance of two flank nucleotides to match
   fl = c(substr(seqs, 1, b5 - 1), substr(seqs, b3 + 1, nchar(seqs)))
   cnt = table(factor(unlist(strsplit(fl, '')), levels = c('A', 'C', 'G', 'T')))
   p.match = if(sum(cnt) > 0) sum((cnt / sum(cnt))^2) else 0.25
 
+  # flanks outside of a TSD differ between the copies
+  flankDiffers <- function(idx, from, step){
+    top = numeric(n.out)
+    for(j in 0:(n.out - 1)){
+      x = substr(seqs[idx], from[idx] + step * j, from[idx] + step * j)
+      x = x[x %in% c('A', 'C', 'G', 'T')]
+      if(length(x) < length(idx)) return(F)
+      top[j + 1] = max(table(x)) / length(idx)
+    }
+    mean(top) < max.out
+  }
+
   best = NULL
+  best.same = NULL
   for(s5 in shifts) for(s3 in shifts){
     e5 = b5 + s5
     e3 = b3 + s3
     for(k in k.min:k.max){
       l = substr(seqs, e5 - k, e5 - 1)
       r = substr(seqs, e3 + 1, e3 + k)
-      ok = (e5 - k >= 1) & (nchar(l) == k) & (l == r) & !grepl('[^ACGT]', l)
-      n.ok = sum(ok)
-      if(n.ok == 0) break
-      e = pbinom(n.ok - 1, n, p.match^k, lower.tail = FALSE) * n.tests
-      if(is.null(best) || (e < best$e)){
-        tb = table(l[ok])
-        best = list(k = k, shift5 = s5, shift3 = s3, tsd = names(tb)[which.max(tb)],
-                    n.tsd = n.ok, n = n, e = e)
+      ok = (e5 - k >= 1) & (nchar(l) == k) & (nchar(r) == k) & !grepl('[^ACGT]', l) & !grepl('[^ACGT]', r)
+
+      # a mismatch only inside of the TSD
+      max.mism = if(k >= k.mism) 1 else 0
+      n.mism = rep(Inf, n)
+      n.mism[ok] = vapply(which(ok), function(i){
+        d = strsplit(l[i], '')[[1]] != strsplit(r[i], '')[[1]]
+        if(d[1] || d[k]) Inf else sum(d)
+      }, numeric(1))
+
+      for(m in unique(c(0, max.mism))){
+        ok.m = ok & (n.mism <= m)
+        p.k = p.match^k + m * (k - 2) * p.match^(k - 1) * (1 - p.match)
+        tb = table(l[ok.m])
+
+        # ---- Different TSDs ----
+        n.ok = length(unique(l[ok.m]))
+        if(n.ok >= min.n){
+          e = pbinom(n.ok - 1, n, p.k, lower.tail = F) * n.tests
+          if(is.null(best) || (e < best$e))
+            best = list(k = k, shift5 = s5, shift3 = s3, tsd = names(tb)[which.max(tb)],
+                        n.tsd = n.ok, n.mism = m, n = n, e = e)
+        }
+
+        # ---- Short TSD, the same in the copies ----
+        idx = which(ok.m)
+        if((k <= k.same) && (length(idx) >= min.n) &&
+           flankDiffers(idx, e5 - k - 1, -1) && flankDiffers(idx, e3 + k + 1, 1)){
+          e = pbinom(length(idx) - 1, n, p.k, lower.tail = F) * n.tests
+          if(is.null(best.same) || (e < best.same$e))
+            best.same = list(k = k, shift5 = s5, shift3 = s3, tsd = names(tb)[which.max(tb)],
+                             n.tsd = length(idx), n.mism = m, n = n, e = e)
+        }
       }
     }
   }
-  if(is.null(best) || (best$e > alpha)) return(NULL)
+  if(!is.null(best) && (best$e <= alpha)) return(best)
+  if(!is.null(best.same) && (best.same$e <= alpha)) return(best.same)
+  return(NULL)
+}
 
-  return(best)
+
+#' Copies Overlapping in the Genome
+#'
+#' This function keeps one copy of every place in the genome: e.g., a TIR element
+#' is found on both strands. A copy is dropped if it overlaps a kept one by more
+#' than `min.ov` of the shorter of them.
+#'
+#' @param chr Sequences (chromosomes) of the copies.
+#' @param beg,end Coordinates of the copies.
+#' @param min.ov Minimum overlap, as a share of the shorter copy.
+#'
+#' @return Indices of the kept copies, in the order given.
+#'
+#' @author Anna A. Igolkina
+#' @export
+svCopiesOverlap <- function(chr, beg, end, min.ov = 0.5){
+
+  keep = integer(0)
+  for(i in seq_along(chr)){
+    j = keep[chr[keep] == chr[i]]
+    ov = pmin(end[j], end[i]) - pmax(beg[j], beg[i]) + 1
+    len = pmin(end[j] - beg[j], end[i] - beg[i]) + 1
+    if(!any(ov > min.ov * len)) keep = c(keep, i)
+  }
+
+  return(keep)
+}
+
+
+#' One Copy per Locus
+#'
+#' This function keeps one copy of every locus: copies of one locus in several
+#' genomes, or of a segmental duplication, share both flanks. The flanks are also
+#' compared on the opposite strand.
+#'
+#' @param seqs A named vector of the copies with flanks, the best ones first.
+#' @param len5,len3 Lengths of the 5'- and 3'-flanks.
+#' @param k Length of the k-mer.
+#' @param min.share Minimum share of shared k-mers in both flanks.
+#' @param n.max Maximum number of copies to keep.
+#'
+#' @return Indices of the kept copies in `seqs`.
+#'
+#' @author Anna A. Igolkina
+#' @export
+svCopiesUnique <- function(seqs, len5, len3, k = 12, min.share = 0.5, n.max = Inf){
+
+  kmers <- function(s){
+    n = nchar(s)
+    if(n < k) return(character(0))
+    unique(substring(s, 1:(n - k + 1), k:n))
+  }
+  share <- function(a, b){
+    if((length(a) == 0) || (length(b) == 0)) return(0)
+    length(intersect(a, b)) / min(length(a), length(b))
+  }
+
+  n = nchar(seqs)
+  km5 = lapply(seq_along(seqs), function(i) kmers(substr(seqs[i], 1, len5[i])))
+  km3 = lapply(seq_along(seqs), function(i) kmers(substr(seqs[i], n[i] - len3[i] + 1, n[i])))
+  # flanks on the opposite strand
+  km5.rc = lapply(seq_along(seqs), function(i) kmers(revCompl(substr(seqs[i], n[i] - len3[i] + 1, n[i]))))
+  km3.rc = lapply(seq_along(seqs), function(i) kmers(revCompl(substr(seqs[i], 1, len5[i]))))
+
+  keep = integer(0)
+  for(i in seq_along(seqs)){
+    same = F
+    for(j in keep){
+      same.dir = (share(km5[[i]], km5[[j]]) >= min.share) && (share(km3[[i]], km3[[j]]) >= min.share)
+      same.rc = (share(km5[[i]], km5.rc[[j]]) >= min.share) && (share(km3[[i]], km3.rc[[j]]) >= min.share)
+      if(same.dir || same.rc){
+        same = T
+        break
+      }
+    }
+    if(!same) keep = c(keep, i)
+    if(length(keep) >= n.max) break
+  }
+
+  return(keep)
+}
+
+
+#' TSD of Every Copy
+#'
+#' This function finds the TSD of the known length in every copy. The two halves
+#' may differ by a mismatch or by one indel. The order of the search: at the
+#' boundaries of the family exact, then with a mismatch; then the boundaries are
+#' shifted by up to `jitter`; an indel is the last resort. A shift into the element
+#' may not cut a conserved terminal nucleotide, a shift out of it has to keep the
+#' termini of the family (`n.term` nucleotides, one mismatch).
+#'
+#' @param seqs A named vector of the copies with flanks.
+#' @param b5,b3 The first and the last nucleotide of the element, by the family.
+#' @param k Length of the TSD.
+#' @param n.mism Number of differences between the halves (a mismatch or an indel).
+#' @param jitter Maximum shift of a boundary.
+#' @param n.term Length of the termini checked at a shift.
+#' @param min.cons Share of the copies that makes a terminal position conserved.
+#'
+#' @return A data frame with `found`, the boundaries `beg` and `end` of the element,
+#' the halves `tsd5` and `tsd3`, the number of differences `mism` and their kind
+#' `diff`: exact, mismatch or indel.
+#'
+#' @author Anna A. Igolkina
+#' @export
+svCopyTSD <- function(seqs, b5, b3, k, n.mism = 1, jitter = 1, n.term = 6, min.cons = 0.8){
+
+  seqs = toupper(seqs)
+  n = nchar(seqs)
+
+  # ---- Termini of the family ----
+  termMx <- function(pos) sapply(pos, function(o) substr(seqs, o, o))
+  mx5 = termMx(lapply(0:(n.term - 1), function(o) b5 + o))
+  mx3 = termMx(lapply((n.term - 1):0, function(o) b3 - o))
+  if(!is.matrix(mx5)) mx5 = matrix(mx5, nrow = 1)
+  if(!is.matrix(mx3)) mx3 = matrix(mx3, nrow = 1)
+  termTop <- function(v){
+    v = v[v %in% c('A', 'C', 'G', 'T')]
+    if(length(v) == 0) return(c(nt = '', share = 0))
+    t = table(v)
+    c(nt = names(which.max(t)), share = max(t) / length(v))
+  }
+  top5 = apply(mx5, 2, termTop)
+  top3 = apply(mx3, 2, termTop)
+  term5 = top5['nt', ]
+  term3 = top3['nt', ]
+  # conserved positions: from the first nucleotide at 5', from the last one at 3'
+  cons5 = as.numeric(top5['share', ]) >= min.cons
+  cons3 = rev(as.numeric(top3['share', ]) >= min.cons)
+  back3 = rev(term3)
+  nDiff <- function(x, ref) if(nchar(x) != n.term) Inf else sum(strsplit(x, '')[[1]] != ref)
+
+  # ---- Shifts and halves of the TSD ----
+  jit = expand.grid(j5 = -jitter:jitter, j3 = -jitter:jitter)
+  jit$dist = abs(jit$j5) + abs(jit$j3)
+  # halves of equal length, or one of them a nucleotide longer
+  len = data.frame(k5 = k, k3 = k)
+  if(n.mism > 0) len = rbind(len, data.frame(k5 = c(k - 1, k + 1, k, k), k3 = c(k, k, k - 1, k + 1)))
+  len = len[(len$k5 > 0) & (len$k3 > 0), ]
+
+  shiftOk <- function(s, b5.i, b3.i, e5, e3, j5, j3){
+    # into the element: a conserved nucleotide is not cut
+    if(j5 > 0){
+      cut = strsplit(substr(s, b5.i, b5.i + j5 - 1), '')[[1]]
+      if(any(cons5[1:j5] & (cut == term5[1:j5]))) return(F)
+    }
+    if(j3 < 0){
+      cut = rev(strsplit(substr(s, b3.i + j3 + 1, b3.i), '')[[1]])
+      if(any(cons3[1:(-j3)] & (cut == back3[1:(-j3)]))) return(F)
+    }
+    # out of the element: the termini are still those of the family
+    if((j5 < 0) && (nDiff(substr(s, e5, e5 + n.term - 1), term5) > 1)) return(F)
+    if((j3 > 0) && (nDiff(substr(s, e3 - n.term + 1, e3), term3) > 1)) return(F)
+    return(T)
+  }
+
+  res = data.frame(sv = names(seqs), found = F, beg = b5, end = b3, tsd5 = '', tsd3 = '',
+                   mism = NA, diff = '', stringsAsFactors = F)
+
+  # equal halves at every shift, the closest shift first; then the indels
+  steps = rbind(data.frame(dist = sort(unique(jit$dist)), indel = F),
+                data.frame(dist = sort(unique(jit$dist)), indel = T))
+  if(n.mism == 0) steps = steps[!steps$indel, ]
+
+  for(i in seq_along(seqs)){
+    best = NULL
+    for(st in 1:nrow(steps)){
+      dist = steps$dist[st]
+      for(r in which(jit$dist == dist)){
+        e5 = b5[i] + jit$j5[r]
+        e3 = b3[i] + jit$j3[r]
+        if(e3 < e5) next
+        if((dist > 0) && !shiftOk(seqs[i], b5[i], b3[i], e5, e3, jit$j5[r], jit$j3[r])) next
+        for(q in which((len$k5 != len$k3) == steps$indel[st])){
+          k5 = len$k5[q]
+          k3 = len$k3[q]
+          if((e5 - k5 < 1) || (e3 + k3 > n[i])) next
+          l = substr(seqs[i], e5 - k5, e5 - 1)
+          r3 = substr(seqs[i], e3 + 1, e3 + k3)
+          if(grepl('[^ACGT]', paste0(l, r3))) next
+          if(k5 == k3){
+            m = sum(strsplit(l, '')[[1]] != strsplit(r3, '')[[1]])
+            diff = if(m == 0) 'exact' else 'mismatch'
+          } else {
+            # halves of different length: one indel and nothing else
+            m = if(adist(l, r3)[1, 1] == 1) 1 else Inf
+            diff = 'indel'
+          }
+          if(m > n.mism) next
+          rank = match(diff, c('exact', 'mismatch', 'indel'))
+          if(is.null(best) || (rank < best$rank))
+            best = list(e5 = e5, e3 = e3, l = l, r = r3, m = m, diff = diff, rank = rank)
+        }
+      }
+      # the closest shift with a TSD wins
+      if(!is.null(best)) break
+    }
+    if(is.null(best)) next
+    res$found[i] = T
+    res$beg[i] = best$e5
+    res$end[i] = best$e3
+    res$tsd5[i] = best$l
+    res$tsd3[i] = best$r
+    res$mism[i] = best$m
+    res$diff[i] = best$diff
+  }
+
+  return(res)
 }
