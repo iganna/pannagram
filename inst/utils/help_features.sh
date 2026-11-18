@@ -27,6 +27,10 @@ Options:
     -sv_giant_nest                  Nestedness of giant SVs (from -sv_giant): 1kb chunks are BLASTed
                                     on giant SVs and stitched back, nestedness_sv_giant_<LEN>_<sim>_<cov>.txt;
     -sv_te_order                    Structural order (LTR / TIR / poly-A) of SV families;
+    -sv_cons                        Consensus sequences of SV families; their boundaries are refined
+                                    by the copies in the genome and TSD (sv_families_cons_ext_*, sv_families_tsd_*);
+    -sv_cons_target TARGET          Where -sv_cons searches the copies: pan (consensus of the pangenome)
+                                    or genomes (every genome separately) (default: pan);
 
     -annogroup PATH_ANNOT           Annotation groups: genes of the accessions arranged by the pangenome,
                                     correspondence table and annotation projected to every accession.

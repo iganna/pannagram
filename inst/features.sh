@@ -371,6 +371,52 @@ if [ "$run_sv_te_order" = true ]; then # -sv_te_order
     fi
 fi
 
+# Consensus sequences of the families, boundaries by copies and TSD
+if [ "$run_sv_cons" = true ]; then # -sv_cons
+
+    pokaz_stage "Consensus sequences of SV families"
+
+    check_dir "$path_sv" || exit 1
+
+    file_sv_families="${path_sv}sv_families_${similarity_value}_${coverage_value}.txt"
+
+    if [ ! -f "${file_sv_families}" ] && [ "$run_sv_graph" = true ]; then
+        # -sv_families ran in this call and built no families
+        pokaz_attention "No SV families were built, step -sv_cons is skipped."
+    else
+        if [ ! -f "${file_sv_families}" ]; then
+            pokaz_error "File with families does not exist: ${file_sv_families}"
+            pokaz_attention "Please run the step -sv_families with the same -sim and -cov values."
+            exit 1
+        fi
+
+        Rscript $INSTALLED_PATH/analys/sv_08_family_cons.R \
+            --path.sv ${path_sv} \
+            --similarity ${similarity_value} \
+            --coverage ${coverage_value} \
+            --cores ${cores}
+
+        pokaz_stage "Boundaries of the consensus sequences by their copies (${sv_cons_target})..."
+
+        if [ "$sv_cons_target" = "genomes" ]; then
+            check_dir "$path_chrom" || exit 1
+            target_args=(--target genomes --path.genomes ${path_chrom})
+        else
+            check_dir "$path_seq" || exit 1
+            target_args=(--target pan --path.seq ${path_seq} --seq.suff=${sv_suff})
+        fi
+
+        Rscript $INSTALLED_PATH/analys/sv_09_family_extend.R \
+            --path.sv ${path_sv} \
+            "${target_args[@]}" \
+            --similarity ${similarity_value} \
+            --coverage ${coverage_value} \
+            --cores ${cores}
+
+        pokaz_message "Step -sv_cons is done!"
+    fi
+fi
+
 # BLAST ORFs against the database
 if [ "$run_sv_sim_prot" = true ]; then # -sv_sim_prot
 

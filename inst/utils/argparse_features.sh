@@ -18,6 +18,7 @@ run_sv_sim_prot=false
 run_sv_graph=false
 run_sv_giant_nest=false
 run_sv_te_order=false
+run_sv_cons=false
 run_annogroup=false
 run_sv_orf=false
 plot_families="F"
@@ -46,6 +47,8 @@ while [ $# -gt 0 ]; do
         -sv_families | -sv_family)      run_sv_graph=true;                  shift 1 ;;
         -sv_giant_nest)   run_sv_giant_nest=true;                           shift 1 ;;
         -sv_te_order | -sv_te)          run_sv_te_order=true;               shift 1 ;;
+        -sv_cons)         run_sv_cons=true;                                 shift 1 ;;
+        -sv_cons_target)  sv_cons_target="$2";                              shift 2 ;;
         -plot_families)                 plot_families="T";                  shift 1 ;;
         -sim | -similarity)             similarity_value="$2";              shift 2 ;;
         -cov | -coverage)               coverage_value="$2";                shift 2 ;;
@@ -80,6 +83,7 @@ if ! $run_blocks && \
    ! $run_sv_graph && \
    ! $run_sv_giant_nest && \
    ! $run_sv_te_order && \
+   ! $run_sv_cons && \
    ! $run_annogroup && \
    ! $run_sv_orf; then
     pokaz_error "Warning: no features were provided for analysis." >&2
@@ -94,9 +98,15 @@ fi
 cores="${cores:-1}"
 acc_anal="${acc_anal:-NULL}"
 sv_giant_len="${sv_giant_len:-0}"
+sv_cons_target="${sv_cons_target:-pan}"
 annot_s_chr="${annot_s_chr:-_Chr}"
 annot_feature="${annot_feature:-all}"
 annot_snap="${annot_snap:-}"
+
+if [[ "$sv_cons_target" != "pan" && "$sv_cons_target" != "genomes" ]]; then
+    pokaz_error "Error: -sv_cons_target should be pan or genomes, not '$sv_cons_target'"
+    exit 1
+fi
 
 path_project=$(add_symbol_if_missing "$path_project" "/")
 
