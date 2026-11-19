@@ -24,7 +24,8 @@ option_list <- list(
   
   make_option(c("--cores"),         type = "integer",   default = 1,    help = "Number of cores to use for parallel processing"),
   make_option(c("--path.log"),      type = "character", default = NULL, help = "Path for log files"),
-  make_option(c("--log.level"),     type = "character", default = NULL, help = "Level of log to be shown on the screen")
+  make_option(c("--log.level"),     type = "character", default = NULL, help = "Level of log to be shown on the screen"),
+  make_option(c("--path.suspect"),  type = "character", default = NULL, help = "Path to save blocks removed from the synteny (translocation suspects)")
 )
 
 
@@ -55,6 +56,10 @@ base.acc      <- ifelse(!is.null(opt$ref), opt$ref, stop('Reference genome is no
 
 # Create folders for the alignment results
 if(!dir.exists(path.aln)) dir.create(path.aln)
+
+# Translocation suspects
+path.suspect <- opt$path.suspect
+if(!is.null(path.suspect)) if(!dir.exists(path.suspect)) dir.create(path.suspect, recursive = T)
 
 # Accessions
 file.acc <- ifelse(!is.null(opt$accessions), opt$accessions, stop("File with accessions are not specified"))
@@ -217,6 +222,12 @@ loop.function <- function(f.blast,
   
   # Remove wrong blocks completely
   remain.block = x.block$block.id
+
+  # Save removed blocks: suspects for translocations
+  if(!is.null(path.suspect)){
+    file.suspect = paste0(path.suspect, pref.comb, '_suspect.rds')
+    saveSuspects(x, x.major, remain.block, file.suspect)
+  }
   if(length(remain.block) > 0){
     x.major = x.major[x.major$block.id %in% remain.block, , drop=F]
     if(nrow(x.major) == 0) {

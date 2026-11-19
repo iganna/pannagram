@@ -1038,3 +1038,46 @@ pref2info <- function(pref.comb){
               base.chr = base.chr))
 }
 
+
+
+#' Save blocks, which are removed from the synteny as not in the correct place
+#'
+#' These blocks are suspects for translocations, they are checked after the pangenome is built.
+#'
+#' @param x BLAST hits of parts, all of them.
+#' @param x.major Major hits with block.id and dir.
+#' @param remain.block IDs of blocks, which remain in the synteny.
+#' @param file.suspect Output rds file.
+#' @param gap.locus Hits of one part farther than this are different loci.
+#' @return data.frame with q.beg q.end r.beg r.end dir n.parts n.uniq
+#'
+saveSuspects <- function(x, x.major, remain.block, file.suspect, gap.locus = 5000){
+  
+  x.sus = data.frame(q.beg = integer(0), q.end = integer(0), r.beg = integer(0), r.end = integer(0),
+                     dir = integer(0), n.parts = integer(0), n.uniq = integer(0))
+  
+  block.rm = setdiff(unique(x.major$block.id), remain.block)
+  if(length(block.rm) > 0){
+    
+    # Number of loci for every part in the reference chromosome (copy number).
+    # Only hits not shorter than a half of the best hit of the part
+    y = x[, c('V1', 'p.beg', 'V7')]
+    y = y[y$V7 >= 0.5 * ave(y$V7, y$V1, FUN = max),,drop=F]
+    y = y[order(y$V1, y$p.beg),,drop=F]
+    idx.new = c(T, (y$V1[-1] != y$V1[-nrow(y)]) | (diff(y$p.beg) > gap.locus))
+    n.loci = tapply(idx.new, y$V1, sum)
+    
+    y = x.major[x.major$block.id %in% block.rm,,drop=F]
+    y$uniq = (n.loci[y$V1] == 1) * 1
+    x.sus = data.frame(q.beg   = as.integer(tapply(y$V2,    y$block.id, min)),
+                       q.end   = as.integer(tapply(y$V3,    y$block.id, max)),
+                       r.beg   = as.integer(tapply(y$p.beg, y$block.id, min)),
+                       r.end   = as.integer(tapply(y$p.end, y$block.id, max)),
+                       dir     = as.integer(tapply(y$dir,   y$block.id, function(d) (mean(d) > 0.5) * 1)),
+                       n.parts = as.integer(tapply(y$uniq,  y$block.id, length)),
+                       n.uniq  = as.integer(tapply(y$uniq,  y$block.id, sum)))
+  }
+  
+  saveRDS(x.sus, file.suspect)
+  return(invisible(x.sus))
+}
