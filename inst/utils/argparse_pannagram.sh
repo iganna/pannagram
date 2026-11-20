@@ -13,6 +13,7 @@ mode_msa="F"
 clean="F"
 one_step="F"
 no_plot="F"
+no_trans="F"
 purge_reps="T"
 keep_inter="F"
 extra_steps="F"
@@ -42,6 +43,7 @@ while [ $# -gt 0 ]; do
         -one_step | -1s) one_step="T";      shift 1 ;;
         -no_plot|-noplot) no_plot="T";      shift 1 ;; # skip the synteny plotting step (numbering is preserved)
         -keep_inter|-keep_intermediate) keep_inter="T"; shift 1 ;;
+        -no_trans)       no_trans="T";      shift 1 ;; # pannagram_n: skip the translocation check
         
         
         # REF-based

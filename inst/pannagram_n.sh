@@ -30,6 +30,10 @@ source $INSTALLED_PATH/utils/help_pannagram.sh
 source $INSTALLED_PATH/utils/argparse_pannagram.sh
 source $INSTALLED_PATH/utils/chunk_paths.sh
 
+# Out-of-place synteny blocks (translocation suspects): written at synteny_01,
+# read by comb_14_trans_check_n after the pangenome is built
+path_suspect="${path_inter}suspect/"
+
 # The launchers are symlinks into the working tree while the helpers above come
 # from the installed package, so the two can get out of step.
 if ! declare -F set_step_paths > /dev/null; then
@@ -755,6 +759,16 @@ source $INSTALLED_PATH/utils/chunk_step_done.sh
 # └───────────────────────────────────────────────────────────────────────────┘
 # Blast parts on the reference genome
 
+# Aligner for the parts and the gaps steps: BLAST (default) or FastGA.
+# PANNAGRAM_ALIGNER=fastga runs the *_ga.sh twins, which write the same
+# BLAST-format tables, so everything downstream is unchanged.
+if [ "${PANNAGRAM_ALIGNER}" == "fastga" ]; then
+    aln_suffix="_ga"
+    with_level 1 pokaz_message "Aligner: FastGA"
+else
+    aln_suffix=""
+fi
+
 with_level 1 pokaz_stage "Step ${step_num}. BLAST parts against the reference genome."
 for ref0 in "${refs_all[@]}"; do
 
@@ -806,7 +820,7 @@ for ref0 in "${refs_all[@]}"; do
         # Iterate over each file and create the database
         for file in "${files[@]}"; do
             # Check if the BLAST database files already exist
-            if [ ! -f "${file}.nin" ]; then
+            if [ -z "${aln_suffix}" ] && [ ! -f "${file}.nin" ]; then
                 makeblastdb -in ${file} -dbtype nucl > /dev/null
             fi
         done
@@ -816,7 +830,7 @@ for ref0 in "${refs_all[@]}"; do
         with_level 2 pokaz_message "Run BLAST."    
 
         # Blast parts on the reference genome
-        $INSTALLED_PATH/pangen/query_03_blast_parts.sh \
+        $INSTALLED_PATH/pangen/query_03_blast_parts${aln_suffix}.sh \
                 -path_chrom ${path_chrom} \
                 -path_parts ${path_parts} \
                 -path_result ${path_blast_parts} \
@@ -886,7 +900,8 @@ for ref0 in "${refs_all[@]}"; do
                 --accessions ${file_accessions} \
                 --cores ${cores} \
                 --path.log ${path_log_step} \
-                --log.level ${log_level}
+                --log.level ${log_level} \
+                --path.suspect "${path_suspect}${ref0}/"
 
         # Done
         mark_step_done
@@ -1066,7 +1081,7 @@ for ref0 in "${refs_all[@]}"; do
         fi  
 
         # Run BLAST for gaps
-        $INSTALLED_PATH/pangen/synteny_04_blast_gaps.sh \
+        $INSTALLED_PATH/pangen/synteny_04_blast_gaps${aln_suffix}.sh \
                 -path_gaps ${path_gaps} \
                 -cores ${cores} \
                 -log_path ${path_log_step} \
@@ -1733,8 +1748,85 @@ fi
 
 # source $INSTALLED_PATH/utils/chunk_step_done.sh
 
+
 # EXTRA STEPS
 if [[ "$extra_steps" == "F" ]]; then
+
+# ----------------------------------------------
+# Translocation check
+
+flag_chrom_new="F"
+if [ "$no_trans" != "T" ]; then
+
+with_level 1 pokaz_stage "Step ${step_num}. Translocation check."
+
+# Logs
+step_name="step${step_num}_comb_14_trans_pan"   # display only
+set_step_paths "comb_14_trans_pan"
+mkdir -p ${path_log_step}
+
+# Start
+if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
+
+    # ---- Clean up the output folders ----
+    if   [ "$clean" == "T" ]; then 
+        touch ${path_features_msa}trans_fake.h5
+        touch ${path_log_step}fake.log
+
+        rm -f ${path_features_msa}trans_*.h5
+        rm -f ${path_log_step}*
+    fi  
+
+    # Chromosomes could be removed with intermediate files: extract them again
+    flag_chrom_new="F"
+    while IFS= read -r acc || [ -n "$acc" ]; do
+        if [ ! -f "${path_chrom}${acc}_chr1.fasta" ]; then
+            flag_chrom_new="T"
+        fi
+    done < "${file_accessions}"
+
+    if [ "$flag_chrom_new" == "T" ]; then
+        with_level 1 pokaz_message "Chromosomes are not found, they are extracted again."
+        mkdir -p ${path_chrom}
+        bash $INSTALLED_PATH/pangen/query_01_to_chr.sh --path.in ${path_in} --path.out ${path_chrom} \
+                --cores ${cores}  \
+                --n.chr ${nchr}  \
+                --accessions ${file_accessions} \
+                --path.log ${path_log_step} \
+                --log.level ${log_level} \
+                --f.chr.anal ${flag_chr_anal} \
+                --purge.contigs ${purge_contigs}
+    fi
+
+    Rscript $INSTALLED_PATH/pangen/comb_14_trans_check_n.R  \
+            --cores ${cores} \
+            --path.cons ${path_features_msa} \
+            --path.chromosomes ${path_chrom} \
+            --path.suspect ${path_suspect} \
+            --path.work "${path_inter}trans/" \
+            --path.out ${path_features} \
+            --path.log ${path_log_step} \
+            --log.level ${log_level} \
+            --aln.type.in 'pan'
+
+    # Done
+    mark_step_done
+fi
+
+source $INSTALLED_PATH/utils/chunk_step_done.sh
+
+# BLAST results are not needed anymore
+if [ "$keep_inter" != "T" ]; then
+    with_level 1 pokaz_message "Removing intermediate files."
+    remove_dir_if_exists "${path_inter}trans/"
+    if [ "$flag_chrom_new" == "T" ]; then
+        rm -f ${path_chrom}*fasta
+        rm -f ${path_chrom}*txt
+    fi
+fi
+
+fi
+
     with_level 1 pokaz_message "Script completed successfully"
     exit 0
 fi
@@ -1806,7 +1898,7 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
         rm -f ${path_log_step}*
     fi  
 
-    Rscript $INSTALLED_PATH/pangen/comb_12_extra_seqs_aln.R  \
+    Rscript $INSTALLED_PATH/pangen/comb_12_extra_seqs_aln_n.R  \
             --cores ${cores} \
             --path.chromosomes "${path_chrom}" \
             --path.extra ${path_extra_long} \
@@ -1888,7 +1980,7 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
             --path.cons ${path_features_msa} \
             --path.log ${path_log_step} \
             --log.level ${log_level}  \
-            --len.cutoff 200000 \
+            --len.cutoff 50000 \
             --aln.type.in 'extra1'
 
     # Done
@@ -1923,7 +2015,7 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
         rm -f ${path_log_step}*
     fi  
 
-    Rscript $INSTALLED_PATH/pangen/comb_12_extra_seqs_aln.R  \
+    Rscript $INSTALLED_PATH/pangen/comb_12_extra_seqs_aln_n.R  \
             --cores ${cores} \
             --path.chromosomes "${path_chrom}" \
             --path.extra ${path_extra_long2} \
@@ -1998,5 +2090,79 @@ source $INSTALLED_PATH/utils/chunk_step_done.sh
 
 # source $INSTALLED_PATH/utils/chunk_step_done.sh
 
+
+# ----------------------------------------------
+# Translocation check - 2
+
+if [ "$no_trans" != "T" ]; then
+
+with_level 1 pokaz_stage "Step ${step_num}. Translocation check - 2."
+
+# Logs
+step_name="step${step_num}_comb_14_trans_extra2"   # display only
+set_step_paths "comb_14_trans_extra2"
+mkdir -p ${path_log_step}
+
+# Start
+if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
+
+    # ---- Clean up the output folders ----
+    if   [ "$clean" == "T" ]; then 
+        touch ${path_features_msa}trans_fake.h5
+        touch ${path_log_step}fake.log
+
+        rm -f ${path_features_msa}trans_*.h5
+        rm -f ${path_log_step}*
+    fi  
+
+    # Chromosomes could be removed with intermediate files: extract them again
+    flag_chrom_new="F"
+    while IFS= read -r acc || [ -n "$acc" ]; do
+        if [ ! -f "${path_chrom}${acc}_chr1.fasta" ]; then
+            flag_chrom_new="T"
+        fi
+    done < "${file_accessions}"
+
+    if [ "$flag_chrom_new" == "T" ]; then
+        with_level 1 pokaz_message "Chromosomes are not found, they are extracted again."
+        mkdir -p ${path_chrom}
+        bash $INSTALLED_PATH/pangen/query_01_to_chr.sh --path.in ${path_in} --path.out ${path_chrom} \
+                --cores ${cores}  \
+                --n.chr ${nchr}  \
+                --accessions ${file_accessions} \
+                --path.log ${path_log_step} \
+                --log.level ${log_level} \
+                --f.chr.anal ${flag_chr_anal} \
+                --purge.contigs ${purge_contigs}
+    fi
+
+    Rscript $INSTALLED_PATH/pangen/comb_14_trans_check_n.R  \
+            --cores ${cores} \
+            --path.cons ${path_features_msa} \
+            --path.chromosomes ${path_chrom} \
+            --path.suspect ${path_suspect} \
+            --path.work "${path_inter}trans/" \
+            --path.out ${path_features} \
+            --path.log ${path_log_step} \
+            --log.level ${log_level} \
+            --aln.type.in 'extra2'
+
+    # Done
+    mark_step_done
+fi
+
+source $INSTALLED_PATH/utils/chunk_step_done.sh
+
+# BLAST results are not needed anymore
+if [ "$keep_inter" != "T" ]; then
+    with_level 1 pokaz_message "Removing intermediate files."
+    remove_dir_if_exists "${path_inter}trans/"
+    if [ "$flag_chrom_new" == "T" ]; then
+        rm -f ${path_chrom}*fasta
+        rm -f ${path_chrom}*txt
+    fi
+fi
+
+fi
 
 with_level 1 pokaz_message "Script completed successfully"
