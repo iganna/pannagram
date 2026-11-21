@@ -115,8 +115,9 @@ gff.df <- gff.df[order(gff.df$col4), ]
 gff.df <- gff.df[order(gff.df$col1), ]
 writeGFF(gff.df, paste0(output.file, '.gff'))
 
-# Copy-level table/cnt: drop the helper sub-interval column.
+# Copy-level table/cnt: drop the helper sub-interval and filled-bp columns.
 res$subiv <- NULL
+res$filled <- NULL
 colnames(res) <- c('sequence', 'beg.seq', 'end.seq', 'beg.genome', 'end.genome', 'similarity', 'coverage', 'genome.chr', 'len.seq', 'strand')
 res = res[, c('sequence', 'beg.seq', 'end.seq', 'beg.genome', 'end.genome', 'strand', 'genome.chr', 'similarity', 'coverage', 'len.seq')]
 res$coverage = res$coverage / res$len.seq * 100

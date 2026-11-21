@@ -32,6 +32,104 @@ mergeIvStr <- function(b, e){
   paste(c(segs, paste0(cs, "-", ce)), collapse = ";")
 }
 
+# Short gaps between consecutive HSPs of a collinear chain, aligned in place:
+# the query gap and the genome gap are both short and of similar length, so this
+# is a diverged segment missed by megablast, not an indel.
+# Returns list(q = query intervals, g = genome intervals), each a 2-column matrix.
+chainGaps <- function(gmin, gmax, qs, qe, minus, len1){
+  none <- list(q = matrix(0, 0, 2), g = matrix(0, 0, 2))
+  n <- length(gmin)
+  if(n < 2) return(none)
+  o <- order(gmin)
+  gmin <- gmin[o]; gmax <- gmax[o]; qs <- qs[o]; qe <- qe[o]
+  k <- 1:(n - 1)
+  g.b <- gmax[k] + 1;  g.e <- gmin[k + 1] - 1
+  if(minus){
+    q.b <- qe[k + 1] + 1;  q.e <- qs[k] - 1
+  } else {
+    q.b <- qe[k] + 1;  q.e <- qs[k + 1] - 1
+  }
+  q.len <- q.e - q.b + 1
+  g.len <- g.e - g.b + 1
+  max.len <- max(100, 0.1 * len1)
+  ok <- (q.len > 0) & (g.len > 0) &
+        (q.len <= max.len) & (g.len <= max.len) &
+        (abs(q.len - g.len) <= pmax(20, 0.2 * pmax(q.len, g.len)))
+  if(!any(ok)) return(none)
+  list(q = cbind(q.b[ok], q.e[ok]), g = cbind(g.b[ok], g.e[ok]))
+}
+
+# Collinear chaining of HSPs of one (query, chromosome, strand) group.
+# Seed = the longest unused HSP; the chain is extended to the right and to the
+# left along the genome. An HSP joins the chain when
+#   - the genomic gap to the chain is <= gthr, and it lies outside the chain
+#     along the genome, with an overlap tolerance tol (short HSPs of internal
+#     repeats inside the chain would shift the query ends and block the true
+#     continuation),
+#   - it continues the chain along the query (+: query grows with the genome,
+#     -: query decreases), with an overlap tolerance tol,
+#   - at least min.new.frac of it is outside the query span already in the chain.
+# An HSP that does not fit is skipped, not a break: it stays for the next chains.
+# So tandem copies and pieces of different copies are not merged, while
+# HSPs inside the chain along the genome do not cut it.
+# Returns chain labels in the order of the input vectors.
+chainCollinear <- function(gmin, gmax, qs, qe, minus, gthr, tol, min.new.frac){
+  n <- length(gmin)
+  cl <- integer(n)
+  qlen <- qe - qs + 1
+  o.r <- order(gmin, -gmax)      # right pass: genome start increasing
+  o.l <- order(-gmax, -gmin)     # left pass: genome end decreasing
+  rank.r <- integer(n); rank.r[o.r] <- seq_len(n)
+  rank.l <- integer(n); rank.l[o.l] <- seq_len(n)
+  n.cl <- 0L
+  for(s in order(-qlen, gmin)){
+    if(cl[s] > 0) next
+    n.cl <- n.cl + 1L
+    cl[s] <- n.cl
+    gs <- gmin[s]; ge <- gmax[s]
+    qb <- qs[s]; qf <- qe[s]
+
+    # Is HSP j a new collinear piece? toward.end: j goes to the query end
+    fits <- function(j, toward.end){
+      if(toward.end){
+        if(qs[j] < qf - tol) return(FALSE)
+      } else {
+        if(qe[j] > qb + tol) return(FALSE)
+      }
+      ov <- max(0, min(qe[j], qf) - max(qs[j], qb) + 1)
+      (1 - ov / qlen[j]) >= min.new.frac
+    }
+
+    # Right
+    if(rank.r[s] < n){
+      for(j in o.r[(rank.r[s] + 1):n]){
+        if(gmin[j] - ge > gthr) break
+        if(cl[j] > 0) next
+        if(gmin[j] < gs) next
+        if(gmin[j] < ge - tol) next   # inside the chain along the genome
+        if(!fits(j, !minus)) next
+        cl[j] <- n.cl
+        ge <- max(ge, gmax[j])
+        qb <- min(qb, qs[j]); qf <- max(qf, qe[j])
+      }
+    }
+    # Left
+    if(rank.l[s] < n){
+      for(j in o.l[(rank.l[s] + 1):n]){
+        if(gs - gmax[j] > gthr) break
+        if(cl[j] > 0) next
+        if(gmin[j] >= gmin[s]) next
+        if(gmax[j] > gs + tol) next   # inside the chain along the genome
+        if(!fits(j, minus)) next
+        cl[j] <- n.cl
+        gs <- min(gs, gmin[j])
+        qb <- min(qb, qs[j]); qf <- max(qf, qe[j])
+      }
+    }
+  }
+  cl
+}
+
 #' Find Hits in Reference (patched, assemble-then-threshold)
 #'
 #' Groups same-(query, chromosome, strand) BLAST HSPs into colinear copies by
@@ -44,12 +142,27 @@ mergeIvStr <- function(b, e){
 #'     (when FALSE, copies whose genomic footprint is LONGER than the consensus
 #'      -- i.e. carry an insertion / nested element -- are still kept.)
 #'
+#' Short gaps between consecutive HSPs of a chain, of similar length in the
+#' query and in the genome (see chainGaps), are diverged segments aligned in
+#' place: they count to coverage and to identity with identity gap.ident.
+#' The number of such bp is in the column filled.
+#'
 #' This replaces the per-HSP "exact match" + fragile fragment-stitching logic so
 #' that single sub-coverage HSPs get partial credit and inserted/nested copies
 #' are not rejected. No pre-filtering of HSPs by pident before assembly.
+#'
+#' @param v A data frame with BLAST hits (columns V1-V8) and the query length in column len1.
+#' @param sim.cutoff Similarity cutoff for the identity of a copy, between 0 and 1.
+#' @param coverage Coverage cutoff, between 0 and 1. If NULL, the same as sim.cutoff.
+#' @param symmetric Logical. If TRUE, also require query length / ref span >= coverage. Default is FALSE.
+#' @param gap.factor Maximal genomic gap between HSPs of a chain, relative to the query length. Default is 1.
+#' @param gap.abs Absolute cap of the genomic gap between HSPs of a chain, bp. Default is 20000.
+#' @param min.new.frac Minimal fraction of an HSP that should be outside the query span of the chain to join it. Default is 0.5.
+#' @param gap.ident Identity assigned to the short gaps filled between HSPs of a chain. Default is 0.75.
+#' @param echo Logical. Not used at present.
 findHitsInRef <- function(v, sim.cutoff, coverage = NULL, symmetric = FALSE,
                           gap.factor = 1.0, gap.abs = 20000,
-                          min.new.frac = 0.5, echo = FALSE){
+                          min.new.frac = 0.5, gap.ident = 0.75, echo = FALSE){
   if(is.null(coverage)) coverage <- sim.cutoff
   if(!('len1' %in% colnames(v))) stop('No column len1 in the data.frame')
   if(!((sim.cutoff >= 0) & (sim.cutoff <= 1)))
@@ -60,7 +173,7 @@ findHitsInRef <- function(v, sim.cutoff, coverage = NULL, symmetric = FALSE,
   empty <- data.frame(V1=character(), V2=numeric(), V3=numeric(),
                       V4=numeric(), V5=numeric(), V6=numeric(), V7=numeric(),
                       V8=character(), len1=numeric(), strand=character(),
-                      subiv=character(),
+                      subiv=character(), filled=numeric(),
                       stringsAsFactors = FALSE)
   if(nrow(v) == 0) return(empty)
 
@@ -102,30 +215,26 @@ findHitsInRef <- function(v, sim.cutoff, coverage = NULL, symmetric = FALSE,
     if(n.o == 1){
       cl <- 1L
     } else {
-      # Collinear chaining (vectorised, O(n)). A new copy starts when the
-      # genomic gap exceeds gthr. Additionally, for LONG-RANGE joins (gap beyond
-      # one consensus length -- the part that extends stock behaviour) the next
-      # HSP must add NEW consensus: an HSP that mostly re-covers the previous
-      # one's consensus span is a SEPARATE copy of the same family, and merging
-      # it would create a chimera. The gate is not applied to small gaps, so
-      # stock chaining (and its handling of overlapping HSPs of one copy) is
-      # preserved -- the fix only ADDS safe long-range joins.
-      gapd <- gmin[o][-1] - gmax[o][-n.o]
-      qs <- v$V2[o]; qe <- v$V3[o]
-      ov <- pmax(0, pmin(qe[-1], qe[-n.o]) - pmax(qs[-1], qs[-n.o]) + 1)
-      new.frac <- 1 - ov / (qe[-1] - qs[-1] + 1)
-      brk <- (gapd > gthr) | ((gapd > len1) & (new.frac < min.new.frac))
-      cl <- cumsum(c(1, brk * 1))
+      # Collinear chaining: tandem copies and pieces of different copies are
+      # separate chains, whatever the genomic gap (see chainCollinear).
+      cl <- chainCollinear(gmin[o], gmax[o], v$V2[o], v$V3[o],
+                           minus = (strnd[o[1]] == '-'), gthr = gthr,
+                           tol = max(50, 0.1 * len1),
+                           min.new.frac = min.new.frac)
     }
     for(ci in unique(cl)){
       g <- o[cl == ci]
-      qcov  <- mergeLen(v$V2[g], v$V3[g])
+      gp <- chainGaps(gmin[g], gmax[g], v$V2[g], v$V3[g],
+                      minus = (strnd[g[1]] == '-'), len1 = len1)
+      qcov.hsp <- mergeLen(v$V2[g], v$V3[g])
+      qcov  <- mergeLen(c(v$V2[g], gp$q[,1]), c(v$V3[g], gp$q[,2]))
+      filled <- qcov - qcov.hsp
       if(has.sub){
         # RM-style: substitution-only identity (indel columns excluded).
-        ident <- 100 * sum(matches[g]) / sum(nongap[g])
+        ident <- 100 * (sum(matches[g]) + gap.ident * filled) / (sum(nongap[g]) + filled)
       } else {
         # fallback: alignment-length-weighted mean of gap-inclusive blast pident.
-        ident <- sum(pid[g] * alen[g]) / sum(alen[g])
+        ident <- (sum(pid[g] * alen[g]) + 100 * gap.ident * filled) / (sum(alen[g]) + filled)
       }
       gspan <- max(gmax[g]) - min(gmin[g]) + 1
       ok <- (qcov / len1 >= coverage) &
@@ -138,7 +247,8 @@ findHitsInRef <- function(v, sim.cutoff, coverage = NULL, symmetric = FALSE,
           V1 = v$V1[g[1]], V2 = min(v$V2[g]), V3 = max(v$V3[g]),
           V4 = min(gmin[g]), V5 = max(gmax[g]), V6 = ident, V7 = qcov,
           V8 = v$V8[g[1]], len1 = len1, strand = strnd[g[1]],
-          subiv = mergeIvStr(gmin[g], gmax[g]),
+          subiv = mergeIvStr(c(gmin[g], gp$g[,1]), c(gmax[g], gp$g[,2])),
+          filled = filled,
           stringsAsFactors = FALSE)
       }
     }
@@ -161,8 +271,10 @@ findHitsInRef <- function(v, sim.cutoff, coverage = NULL, symmetric = FALSE,
 #' @return This function does not return a value. It writes the GFF formatted data to a file specified by `gff.file`.
 #'
 #' @examples
-#' # Example usage (assuming `blast_results` is your data frame with BLAST results):
+#' \dontrun{
+#' # `blast_results` is a data frame with BLAST results
 #' blastres2gff(blast_results, "output.gff")
+#' }
 #' 
 #' @author Anna A. Igolkina 
 blastres2gff <- function(v.blast, gff.file, to.sort = T){
