@@ -64,38 +64,111 @@ if [ ! -z "$file_genome" ]; then
 fi
 
 # ---------------------------------------------
+# Outputs are named by the part of the file name before the first dot, so two
+# targets like a.1.fasta and a.2.fasta would overwrite each other's results
+declare -A db_pref_seen
+for db_file in "${db_files[@]}"; do
+    db_pref=${db_file%%.*}
+    if [[ "$db_pref" == *,* ]]; then
+        pokaz_error "Error: the name of ${db_file} contains a comma. Rename it."
+        exit 1
+    fi
+    if [ -n "${db_pref_seen[$db_pref]+x}" ]; then
+        pokaz_error "Error: ${db_pref_seen[$db_pref]} and ${db_file} share the output prefix '${db_pref}'. Rename one of them."
+        exit 1
+    fi
+    db_pref_seen[$db_pref]="$db_file"
+done
+
+# Checksum of the query: a result is reused only for the same query
+query_sum=$(cksum < "$file_input")
+
+# A search on a set of sequences and on a genome give different outputs and
+# BLAST results, so the mode is a part of every stamp
+if [ -n "$file_seq" ]; then
+    search_mode="seq"
+else
+    search_mode="genome"
+fi
+blast_params="mode=${search_mode} aa=${use_aa} word=${word_size:-20} dust=${SIMSEARCH_DUST:-no}"
+
+# ---------------------------------------------
 # Run the pipeline
 
 for db_file in "${db_files[@]}"; do
     db_pref=$(basename "$db_file")
     db_pref=${db_pref%%.*}
-    file_out_cnt="${output_pref}${db_pref}_${similarity}_${coverage}.cnt"
-    if [ -f "$file_out_cnt" ]; then
+    file_out_pref="${output_pref}${db_pref}_${similarity}_${coverage}"
+    file_out_cnt="${file_out_pref}.cnt"
+
+    # Everything the result depends on: query, target content and search parameters.
+    # The target is identified by its content: the same path and size do not
+    # guarantee the same sequences.
+    db_file_full="${path_genome}${db_file}"
+    file_out_stamp="${file_out_pref}.stamp"
+    target_stamp="target $(cksum < "$db_file_full")"
+    blast_stamp="query ${query_sum}
+${target_stamp}
+blast ${blast_params}"
+    run_stamp="${blast_stamp}
+params gap=${gap_factor:-1} gapabs=${gap_abs:-20000}"
+
+    # Only a genome search keeps its results between runs, and only when all of them are there.
+    # (The .rds of a search on sequences does not depend on the thresholds in its name.)
+    if [ "$search_mode" == "genome" ] && \
+       [ -f "$file_out_cnt" ] && [ -f "${file_out_pref}.table" ] && [ -f "${file_out_pref}.gff" ] && \
+       [ -f "$file_out_stamp" ] && [ "$(cat "$file_out_stamp")" == "$run_stamp" ]; then
        pokaz_message "Counts for ${db_pref} have been estimated."
        continue
     fi
 
     # ---------------------------------------------
     # Check if the BLAST database exists for the current file
-    db_file_full="${path_genome}${db_file}"
     db_name="${db_pref}"  # Use consistent name
-    
-    # Create DB in intermediate_dir
     db_path_intermediate="${intermediate_dir}/${db_name}"
-    if [ ! -f "${db_path_intermediate}.phr" ] && [ ! -f "${db_path_intermediate}.nhr" ]; then
-        pokaz_stage "Creating database for $db_file..."
-        makeblastdb -in "$db_file_full" -dbtype "$dbtype" -out "$db_path_intermediate" > /dev/null
-    fi
-
     blast_res="${intermediate_dir}/${db_name}.blast.tmp"
 
-    # Check if BLAST results should be used from an existing file
+    # BLAST results are reused only for the same query, target and BLAST parameters.
+    # Checked before any output is removed: a refused run changes nothing.
     if [ "$after_blast_flag" -eq 1 ]; then
         if [ ! -f "${blast_res}" ]; then
             pokaz_error "Blast results file not found: ${blast_res}"
             exit 1
         fi
+        if [ ! -f "${blast_res}.stamp" ]; then
+            pokaz_attention "The origin of ${blast_res} is unknown (made by an older version); it is used as is."
+        elif [ "$(cat "${blast_res}.stamp")" != "$blast_stamp" ]; then
+            pokaz_error "Error: ${blast_res} was obtained for another query, target or BLAST parameters. Rerun without -afterblast."
+            exit 1
+        fi
+    fi
+
+    # Results of another query, target or parameters must not survive this run.
+    # Only the outputs of the current mode: the other mode has its own files.
+    if [ "$search_mode" == "genome" ]; then
+        if [ -f "$file_out_cnt" ]; then
+            pokaz_attention "Counts for ${db_pref} were estimated for another query, target or parameters, or are incomplete; recomputing."
+        fi
+        rm -f "${file_out_pref}.cnt" "${file_out_pref}.table" "${file_out_pref}.gff" "$file_out_stamp"
     else
+        rm -f "${output_pref}${db_name}.rds" "${file_out_pref}.txt"
+    fi
+
+    # Create DB in intermediate_dir
+    # A kept database is reused only for the same target file
+    db_stamp="${db_path_intermediate}.target"
+    if [ ! -f "$db_stamp" ] || [ "$(cat "$db_stamp")" != "$target_stamp" ]; then
+        rm -f "${db_path_intermediate}".[np]?? "$db_stamp"
+    fi
+    if [ ! -f "${db_path_intermediate}.phr" ] && [ ! -f "${db_path_intermediate}.nhr" ]; then
+        pokaz_stage "Creating database for $db_file..."
+        makeblastdb -in "$db_file_full" -dbtype "$dbtype" -out "$db_path_intermediate" > /dev/null
+        echo "$target_stamp" > "$db_stamp"
+    fi
+
+    # Use the existing BLAST results (checked above) or run BLAST
+    if [ "$after_blast_flag" -ne 1 ]; then
+        rm -f "${blast_res}.stamp"
         # Perform BLAST search
         pokaz_stage "BLAST search $(basename "$file_input") in $(basename "$db_file")"
         pokaz_message "Running BLAST on ${cores} threads..."
@@ -154,13 +227,14 @@ for db_file in "${db_files[@]}"; do
                 "${blast_extra[@]}" \
                 -num_threads "$cores"
         fi
+        echo "$blast_stamp" > "${blast_res}.stamp"
     fi
 
     # Check if the BLAST results file is empty
     if [ ! -s "${blast_res}" ]; then
         pokaz_message "Blast result is empty for ${db_file}"
         if [ "$keep_blast_flag" -ne 1 ] && [ "$after_blast_flag" -ne 1 ]; then
-            rm -f "$blast_res" "$blast_res_pre" "${db_path_intermediate}".*
+            rm -f "$blast_res" "${blast_res}.stamp" "$blast_res_pre" "${db_path_intermediate}".*
         fi
         continue
     fi
@@ -197,12 +271,17 @@ for db_file in "${db_files[@]}"; do
             --gap "${gap_factor:-1}" \
             --gapabs "${gap_abs:-20000}"
 
+        # Written last: an interrupted run leaves no stamp and is redone
+        if [ -f "$file_out_cnt" ]; then
+            echo "$run_stamp" > "$file_out_stamp"
+        fi
+
         # pokaz_message "File with counts was generated: ${file_out_cnt}"
     fi
 
     # Remove the BLAST results and database if not needed
     if [ "$keep_blast_flag" -ne 1 ] && [ "$after_blast_flag" -ne 1 ]; then
-        rm -f "$blast_res"
+        rm -f "$blast_res" "${blast_res}.stamp"
         rm -f "$blast_res_pre"
         rm -f "${db_path_intermediate}".*
     fi
@@ -214,10 +293,16 @@ if [ "$keep_blast_flag" -ne 1 ] && [ "$after_blast_flag" -ne 1 ]; then
     rmdir "$intermediate_dir" 2>/dev/null || true
 fi
 
-# Combine all files to the total count file
+# Combine the files of the targets of THIS run to the total count file;
+# other .cnt files in the folder (e.g. of genomes removed since) are not used
 if [[ -z "$file_seq" && -z "$file_genome" ]]; then
+    targets=""
+    for db_file in "${db_files[@]}"; do
+        targets="${targets}${targets:+,}${db_file%%.*}"
+    done
     Rscript "$INSTALLED_PATH/sim/sim_in_genome_combine.R" \
         --out_dir "$output_pref" \
+        --targets "$targets" \
         --sim "$similarity" \
         --coverage "$coverage"
 fi
