@@ -1,5 +1,6 @@
-# Consensus and structural order of SV families.
+# Consensus of SV families.
 # The members are oriented by the graph of the family, the representatives are aligned by MAFFT,
+# the parts of the members that differ from the majority are masked,
 # the alignment is trimmed and its consensus is taken.
 
 suppressMessages({
@@ -23,13 +24,21 @@ option_list = list(
   make_option("--cores",       type = "integer",   default = 1,    help = "Number of cores"),
   make_option("--min.members", type = "integer",   default = 3,    help = "Minimum number of members in a family"),
   make_option("--n.repr",      type = "integer",   default = 20,   help = "Maximum number of members to align"),
-  make_option("--min.votes",   type = "integer",   default = 2,    help = "Number of members that have to agree on the class"),
+  make_option("--mask",        type = "logical",   default = T,    help = "Mask the parts of the members, which differ from the majority"),
+  make_option("--mask.wnd",    type = "integer",   default = 30,   help = "Window to mask, in nucleotides of a member"),
+  make_option("--mask.id",     type = "double",    default = 0.85, help = "Minimum identity of a window to the majority consensus"),
+  make_option("--mask.vote",   type = "integer",   default = 3,    help = "Minimum number of members that vote for the majority in a column"),
+  make_option("--mask.seg",    type = "integer",   default = 100,  help = "Minimum length of a reliable segment at the ends of a member"),
   make_option("--trim.cov",    type = "integer",   default = 3,    help = "Minimum coverage of a column"),
   make_option("--trim.wnd",    type = "integer",   default = 5,    help = "Size of the clean window at the edge"),
   make_option("--trim.agree",  type = "double",    default = 0.7,  help = "Minimum share of the dominant nucleotide in a column"),
   make_option("--use.gap",     type = "logical",   default = T,    help = "Let a gap compete for the column"),
+  make_option("--ends.mem.min", type = "integer",  default = 3,    help = "Minimum number of members in a family with softer ends"),
+  make_option("--ends.mem.max", type = "integer",  default = 4,    help = "Maximum number of members in a family with softer ends"),
+  make_option("--ends.cov",    type = "integer",   default = 2,    help = "Minimum coverage of a column at softer ends"),
+  make_option("--ends.good",   type = "double",    default = 0.85, help = "Minimum share of good columns in the extended part of an end"),
   make_option("--mafft.args",  type = "character", default = "--op 5 --ep 0.2 --quiet", help = "Arguments of MAFFT"),
-  make_option("--force",       type = "logical",   default = F,    help = "Do not use the stored alignments and votes")
+  make_option("--force",       type = "logical",   default = F,    help = "Do not use the stored alignments")
 )
 
 opt_parser = OptionParser(option_list = option_list)
@@ -46,8 +55,7 @@ path.sv = paste0(sub('/$', '', path.sv), '/')
 path.out = ifelse(!is.null(opt$path.out), paste0(sub('/$', '', opt$path.out), '/'), path.sv)
 path.cons = ifelse(!is.null(opt$path.cons), paste0(sub('/$', '', opt$path.cons), '/'), paste0(path.out, '.cons/'))
 path.aln = paste0(path.cons, 'aln/')
-path.vote = paste0(path.cons, 'votes/')
-for(p in c(path.out, path.aln, path.vote)) dir.create(p, showWarnings = F, recursive = T)
+for(p in c(path.out, path.aln)) dir.create(p, showWarnings = F, recursive = T)
 
 suff = paste0(opt$similarity, '_', opt$coverage)
 file.seqs = paste0(path.sv, 'seq_sv_large.fasta')
@@ -86,8 +94,8 @@ sv.by.fam = split(fam[[1]], fam[[2]])
 oneFamily <- function(f.id){
 
   res = data.frame(family = f.id, n.members = length(sv.by.fam[[f.id]]),
-                   n.aln = 0, len.cons = 0, aln.len = 0, trim.beg = NA, trim.end = NA,
-                   cons.src = '', ori.by = '', n.mutual = NA, te.class = 'failed', status = '',
+                   n.aln = 0, len.cons = 0, aln.len = 0, masked = 0, trim.beg = NA, trim.end = NA,
+                   ori.by = '', n.mutual = NA, status = '',
                    stringsAsFactors = F)
   cons = NULL
 
@@ -137,61 +145,45 @@ oneFamily <- function(f.id){
     res$n.aln = nrow(st$mx)
     res$aln.len = ncol(st$mx)
 
+    # ---- Diverged parts ----
+    # The parts of the members, which differ from the majority, do not vote: e.g., a foreign
+    # element at the end of a composite SV, or the second unit of a dimer
+    mx = st$mx
+    if(opt$mask){
+      mx = svAlnMaskDiverged(mx, wnd = opt$mask.wnd, min.id = opt$mask.id,
+                             min.vote = opt$mask.vote, min.seg = opt$mask.seg)
+      res$masked = round(1 - sum((mx != '-') & (mx != 'N')) / sum(st$mx != '-'), 3)
+    }
+
     # ---- Consensus ----
-    tr = svAlnTrim(st$mx, min.cov = opt$trim.cov, wnd = opt$trim.wnd,
+    tr = svAlnTrim(mx, min.cov = opt$trim.cov, wnd = opt$trim.wnd,
                    min.agree = opt$trim.agree, use.gap = opt$use.gap)
-    s.cons = if(is.null(tr$mx)) svAlnCons(st$mx)$seq else svAlnCons(tr$mx)$seq
-    if(nchar(s.cons) < 40) s.cons = svAlnCons(st$mx)$seq
+
+    # Small family: every end is extended on its own up to the boundary with a lower coverage
+    n.mem = length(sv.by.fam[[f.id]])
+    if(!is.null(tr$mx) && (n.mem >= opt$ends.mem.min) && (n.mem <= opt$ends.mem.max) && (nrow(mx) >= 3)){
+      t2 = svAlnTrim(mx, min.cov = opt$ends.cov, wnd = opt$trim.wnd,
+                     min.agree = opt$trim.agree, use.gap = opt$use.gap)
+      if(!is.null(t2$mx)){
+        good = (svAlnCover(mx) >= opt$ends.cov) &
+               (svAlnAgree(mx, use.gap = opt$use.gap) >= opt$trim.agree)
+        beg = tr$beg
+        end = tr$end
+        if((t2$beg < beg) && (mean(good[t2$beg:(beg - 1)]) >= opt$ends.good)) beg = t2$beg
+        if((t2$end > end) && (mean(good[(end + 1):t2$end]) >= opt$ends.good)) end = t2$end
+        tr$beg = beg
+        tr$end = end
+        tr$mx = mx[, beg:end, drop = F]
+      }
+    }
+
+    s.cons = if(is.null(tr$mx)) svAlnCons(mx)$seq else svAlnCons(tr$mx)$seq
+    if(nchar(s.cons) < 40) s.cons = svAlnCons(mx)$seq
     if(nchar(s.cons) < 40) stop('the consensus is too short')
     res$len.cons = nchar(s.cons)
     if(!is.null(tr$mx)){ res$trim.beg = tr$beg; res$trim.end = tr$end }
     cons = setNames(s.cons, paste0('fam_', f.id, '|', res$len.cons))
 
-    # ---- Structural order: all the members vote ----
-    lv = c('LTR', 'TIR', 'Helitron', 'LINE_like')
-    file.v = paste0(path.vote, 'fam_', f.id, '.rds')
-    if(file.exists(file.v) && !opt$force){
-      v.m = readRDS(file.v)
-    } else {
-      v.m = rbindlist(lapply(names(seqs[sv]), function(nm){
-        x = toupper(seqs[[nm]])
-        if(nchar(x) < 40) data.frame(sv = nm, len = nchar(x), te.class = 'unknown')
-        else svTeOrder(x, nm)
-      }), fill = T)
-      saveRDS(v.m, file.v)
-    }
-    cl.m = v.m$te.class
-    n.cl = table(factor(cl.m, levels = c(lv, 'unknown')))
-    res$n.vote = length(cl.m)
-
-    # Both the full and the trimmed consensus are classified, the stronger one is kept
-    rank.cls = c('LTR', 'TIR', 'Helitron', 'LINE_like', 'unknown')
-    cand = list(full = svAlnCons(st$mx)$seq)
-    if(!is.null(tr$mx)) cand$trim = s.cons
-    o.cons = NULL
-    for(nm in names(cand)){
-      if(nchar(cand[[nm]]) < 40) next
-      o = svTeOrder(cand[[nm]], name = paste0('fam_', f.id))
-      if(is.null(o.cons) || match(o$te.class, rank.cls) < match(o.cons$te.class, rank.cls)){
-        o.cons = o; res$cons.src = nm
-      }
-    }
-    if(is.null(o.cons)) o.cons = svTeOrder(s.cons, name = paste0('fam_', f.id))
-    res = cbind(res[, setdiff(colnames(res), 'te.class')], o.cons[, -(1:2)])
-    colnames(res)[colnames(res) == 'te.class'] = 'cons.class'
-
-    res$n.LTR = n.cl[['LTR']]; res$n.TIR = n.cl[['TIR']]
-    res$n.Helitron = n.cl[['Helitron']]; res$n.LINE = n.cl[['LINE_like']]
-    res$n.unknown = n.cl[['unknown']]
-
-    # The class needs min.votes members and no tie with another class
-    n.cls = sum(n.cl[lv])
-    v = sort(as.integer(n.cl[lv]), decreasing = T)
-    i.top = which.max(n.cl[lv])
-    res$n.cls = n.cls
-    res$te.class = if(n.cls == 0) 'cant_vote' else
-                   if(v[1] >= opt$min.votes && v[1] > v[2]) lv[i.top] else 'unknown'
-    res$support = if(res$te.class %in% lv) round(v[1] / n.cls, 3) else 0
     res$status = 'ok'
 
   }, error = function(e){
@@ -226,13 +218,6 @@ if(length(cons) > 0) writeFasta(cons, file.fasta)
 pokaz('Table of families:', file.tab)
 pokaz('Status of families:', file.status)
 pokaz('Consensus sequences:', file.fasta, '-', length(cons))
-
-if('te.class' %in% colnames(tab)){
-  cnt = table(tab$te.class[tab$status == 'ok'])
-  for(s.class in names(cnt)){
-    pokaz('Families of the order', s.class, ':', cnt[[s.class]])
-  }
-}
 n.err = sum(tab$status != 'ok')
 if(n.err > 0){
   pokazAttention('Families without a consensus:', n.err)

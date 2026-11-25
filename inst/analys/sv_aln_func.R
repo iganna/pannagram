@@ -199,6 +199,89 @@ svAlnTrim <- function(mx, min.cov = 3, wnd = 5, min.agree = 0.9, use.gap = F){
 }
 
 
+#' Mask Diverged Parts of Sequences in an Alignment
+#'
+#' This function masks the windows of a sequence, which differ from the majority
+#' consensus: e.g., a foreign element at the end of a composite SV, or the second
+#' unit of a dimer. The consensus is taken by columns, gaps do not vote. Only the
+#' confident columns are compared: at least `min.vote` sequences vote there and the
+#' majority has at least `min.vote` of them and a half. A window of `wnd` nucleotides
+#' is masked if its identity to the consensus is less than `min.id`; a window needs
+#' at least a half of confident columns. The masked positions become N: they cover
+#' the column, but do not vote. The masking is repeated until it does not change.
+#' Then every sequence is cut to its outermost reliable segments of at least
+#' `min.seg` unmasked nucleotides, the parts outside of them become gaps.
+#'
+#' @param mx A character matrix of the alignment.
+#' @param wnd Size of the window, in nucleotides of a sequence.
+#' @param min.id Minimum identity of a window to the consensus.
+#' @param min.vote Minimum number of sequences that vote for the consensus in a confident column.
+#' @param min.seg Minimum length of a reliable segment at the ends of a sequence.
+#' @param n.iter Maximum number of iterations.
+#'
+#' @return The masked matrix of the same size, with the attribute `masked`:
+#' the share of the masked nucleotides of every sequence.
+#'
+#' @author Anna A. Igolkina
+#' @export
+svAlnMaskDiverged <- function(mx, wnd = 30, min.id = 0.85, min.vote = 3, min.seg = 100, n.iter = 5){
+
+  mx = toupper(mx)
+  s.nts = c('A', 'C', 'G', 'T')
+  n.nt = rowSums(mx != '-')
+
+  for(it in seq_len(n.iter)){
+    # majority consensus and confident columns
+    cnt = mx2profile(mx, gap.flag = F)
+    n.vote = colSums(cnt)
+    n.top = apply(cnt, 2, max)
+    cons = s.nts[apply(cnt, 2, which.max)]
+    conf = (n.vote >= min.vote) & (n.top >= pmax(min.vote, n.vote / 2))
+
+    mx.new = mx
+    for(i in seq_len(nrow(mx))){
+      pos = which(!(mx[i, ] %in% c('-', 'N')))
+      if(length(pos) < wnd) next
+      cf = as.numeric(conf[pos])
+      m = as.numeric(mx[i, pos] == cons[pos]) * cf
+      cs.m = cumsum(c(0, m))
+      cs.cf = cumsum(c(0, cf))
+      n.w = length(pos) - wnd + 1
+      w.cf = cs.cf[(wnd + 1):(length(pos) + 1)] - cs.cf[1:n.w]
+      w.id = (cs.m[(wnd + 1):(length(pos) + 1)] - cs.m[1:n.w]) / pmax(w.cf, 1)
+      bad = rep(F, length(pos))
+      for(k in which((w.id < min.id) & (w.cf >= wnd / 2))) bad[k:(k + wnd - 1)] = T
+      mx.new[i, pos[bad]] = 'N'
+    }
+
+    n.change = sum(mx.new != mx)
+    mx = mx.new
+    if(n.change == 0) break
+  }
+
+  # outermost reliable segments
+  for(i in seq_len(nrow(mx))){
+    pos = which(mx[i, ] != '-')
+    if(length(pos) == 0) next
+    r = rle(mx[i, pos] != 'N')
+    e = cumsum(r$lengths)
+    b = e - r$lengths + 1
+    len.max = max(c(0, r$lengths[r$values]))
+    seg = which(r$values & (r$lengths >= min(min.seg, len.max)))
+    if((length(seg) == 0) || (len.max == 0)){
+      mx[i, ] = '-'
+      next
+    }
+    keep = b[min(seg)]:e[max(seg)]
+    mx[i, pos[-keep]] = '-'
+  }
+
+  attr(mx, 'masked') = 1 - rowSums((mx != '-') & (mx != 'N')) / pmax(n.nt, 1)
+
+  return(mx)
+}
+
+
 #' Consensus of an Alignment
 #'
 #' This function takes the most frequent symbol in every column among the sequences
@@ -863,8 +946,10 @@ svAlnRowBounds <- function(mx, beg, end){
 #' A TSD of `k.mism` or more nucleotides may carry one internal mismatch.
 #'
 #' If nothing is found, a TSD of up to `k.same` nucleotides, the same in all the
-#' copies (TA of Tc1/mariner, TWA of PIF/Harbinger), is counted by copies, if the
-#' `n.out` flank nucleotides outside of it agree on average less than `max.out`.
+#' copies (TA of Tc1/mariner, TWA of PIF/Harbinger, TTAA of piggyBac), is counted by
+#' copies, if the `n.out` flank nucleotides outside of it agree on average less than
+#' `max.out`. Such a TSD longer than 3 nucleotides has to be exact, and one motif
+#' has to be found in at least `same.share` of the copies.
 #'
 #' @param seqs A named vector of the copies with flanks.
 #' @param b5,b3 The first and the last nucleotide of the element in every copy.
@@ -876,6 +961,8 @@ svAlnRowBounds <- function(mx, beg, end){
 #' @param n.out Number of flank nucleotides checked outside of such a TSD.
 #' @param max.out Maximum average agreement of these nucleotides.
 #' @param alpha Threshold of the expected number of chance results.
+#' @param same.share Minimum share of the copies with the motif of a TSD, the same
+#' in the copies, longer than 3 nucleotides.
 #'
 #' @return A list with the length `k`, the shifts `shift5` and `shift3`, the most
 #' frequent TSD `tsd`, the number `n.tsd` of different TSDs (copies for a short TSD),
@@ -884,7 +971,7 @@ svAlnRowBounds <- function(mx, beg, end){
 #' @author Anna A. Igolkina
 #' @export
 svFindTSD <- function(seqs, b5, b3, k.min = 2, k.max = 20, max.shift = 3, k.mism = 4, min.n = 3,
-                      k.same = 3, n.out = 3, max.out = 0.75, alpha = 0.01){
+                      k.same = 4, n.out = 3, max.out = 0.75, alpha = 0.01, same.share = 0.5){
 
   seqs = toupper(seqs)
   n = length(seqs)
@@ -943,6 +1030,7 @@ svFindTSD <- function(seqs, b5, b3, k.min = 2, k.max = 20, max.shift = 3, k.mism
         # ---- Short TSD, the same in the copies ----
         idx = which(ok.m)
         if((k <= k.same) && (length(idx) >= min.n) &&
+           ((k <= 3) || ((m == 0) && (max(tb) >= same.share * n))) &&
            flankDiffers(idx, e5 - k - 1, -1) && flankDiffers(idx, e3 + k + 1, 1)){
           e = pbinom(length(idx) - 1, n, p.k, lower.tail = F) * n.tests
           if(is.null(best.same) || (e < best.same$e))
@@ -983,6 +1071,78 @@ svCopiesOverlap <- function(chr, beg, end, min.ov = 0.5){
   }
 
   return(keep)
+}
+
+
+#' Copies at the Places of SVs
+#'
+#' This function gives the places of SVs to their own families. A copy matches
+#' an SV if they overlap by at least `sv.ov` of the SV and of the copy. A copy of
+#' the family of the SV, which matches it, is pinned to the family; the other
+#' copies, which overlap the pinned one by more than `min.ov` of the shorter of
+#' them, are removed. A copy of another family is kept, if the SV is nested into
+#' it: the copy is at least `nest.len` times longer than the SV and goes beyond
+#' the SV on both sides.
+#'
+#' @param chr,beg,end,fam Sequences (chromosomes), coordinates and families of the copies,
+#' the best copies first.
+#' @param sv.chr,sv.beg,sv.end,sv.fam Sequences, coordinates and families of the SVs.
+#' @param sv.ov Minimum mutual overlap of a copy and an SV.
+#' @param nest.len Minimum length of a copy of another family, relative to the SV, to keep it.
+#' @param min.ov Minimum overlap with a pinned copy, as a share of the shorter copy.
+#'
+#' @return A list: `pin`, indices of the pinned copies; `keep`, indices of all the kept copies,
+#' in the order given; `n.dup`, `n.other`, `n.nested`, numbers of the removed copies of the
+#' same families, removed copies of other families and kept nested copies;
+#' `hits`, SVs matched by copies of other families (`sv`, `fam.sv`, `fam.copy`, `pinned`).
+#'
+#' @author Anna A. Igolkina
+#' @export
+svCopiesPinSv <- function(chr, beg, end, fam, sv.chr, sv.beg, sv.end, sv.fam,
+                          sv.ov = 0.8, nest.len = 1.5, min.ov = 0.5){
+
+  len = end - beg + 1
+  sv.len = sv.end - sv.beg + 1
+  sv.copy = rep(NA, length(chr))   # SV matched by a copy
+  hits = NULL
+  for(s in seq_along(sv.chr)){
+    j = which((chr == sv.chr[s]) & (beg <= sv.end[s]) & (end >= sv.beg[s]))
+    ov = pmin(end[j], sv.end[s]) - pmax(beg[j], sv.beg[s]) + 1
+    j = j[(ov >= sv.ov * sv.len[s]) & (ov >= sv.ov * len[j])]
+    if(length(j) == 0) next
+    # the first copy of the own family is the best one
+    j.own = j[fam[j] == sv.fam[s]]
+    if(length(j.own) > 0) sv.copy[j.own[1]] = s
+    j.other = j[fam[j] != sv.fam[s]]
+    if(length(j.other) > 0) hits = rbind(hits, data.frame(sv = s, fam.sv = sv.fam[s], fam.copy = unique(fam[j.other]),
+                                                          pinned = length(j.own) > 0, stringsAsFactors = F))
+  }
+
+  pin = integer(0)
+  rm = rep(F, length(chr))
+  nest = rep(F, length(chr))
+  n.dup = 0
+  n.other = 0
+  for(i in which(!is.na(sv.copy))){
+    if(rm[i]) next
+    pin = c(pin, i)
+    s = sv.copy[i]
+    j = setdiff(which((chr == chr[i]) & !rm), pin)
+    ov = pmin(end[j], end[i]) - pmax(beg[j], beg[i]) + 1
+    j = j[ov > min.ov * pmin(len[j], len[i])]
+    # the SV is nested into a longer element of another family
+    nested = (fam[j] != fam[i]) & (len[j] >= nest.len * sv.len[s]) & (beg[j] < sv.beg[s]) & (end[j] > sv.end[s])
+    nest[j[nested]] = T
+    j = j[!nested]
+    n.dup = n.dup + sum(fam[j] == fam[i])
+    n.other = n.other + sum(fam[j] != fam[i])
+    rm[j] = T
+  }
+
+  if(is.null(hits)) hits = data.frame(sv = integer(0), fam.sv = character(0), fam.copy = character(0),
+                                      pinned = logical(0), stringsAsFactors = F)
+
+  return(list(pin = pin, keep = which(!rm), n.dup = n.dup, n.other = n.other, n.nested = sum(nest & !rm), hits = hits))
 }
 
 
