@@ -195,17 +195,36 @@ if [ "$run_sv_orf" = true ]; then # -sv_orf
         --file.orfs ${file_sv_large_orfs}
 fi
 
-# Compare SVs with TEs
-# if [ "$run_annogroup" = true ]; then # -annogroup
-#     pokaz_stage "Annotation groups"
-#     path_annot_res=${path_consensus}annotation/
-#     mkdir -p ${path_annot_res}
-#     Rscript $INSTALLED_PATH/analys/analys_05_annogroups_easier.R \
-#             --path.msa ${path_consensus} \
-#             --path.annot ${path_annot} \
-#             --path.res ${path_annot_res} \
-#             --aln.type ${aln_type}
-# fi
+# Annotation groups
+# The same step as in features_n: analys_05_annogroups_n.R reads the alignments
+# of both formats (vectors of pannagram and interval tables of pannagram_n)
+if [ "$run_annogroup" = true ]; then # -annogroup
+    pokaz_stage "Annotation groups"
+
+    check_dir "$path_features_msa" || exit 1
+    path_annot=$(add_symbol_if_missing "$path_annot" "/")
+    if [ ! -d "$path_annot" ]; then
+        pokaz_error "Directory with annotations '$path_annot' does not exist."
+        exit 1
+    fi
+
+    mkdir -p ${path_annot_res}
+    mkdir -p ${path_log}
+
+    Rscript $INSTALLED_PATH/analys/analys_05_annogroups_n.R \
+        --path.features.msa ${path_features_msa} \
+        --path.annot ${path_annot} \
+        --path.res ${path_annot_res} \
+        --path.chr ${path_chrom} \
+        --ref ${ref_pref} \
+        --aln.type ${aln_type} \
+        --s.chr "${annot_s_chr}" \
+        --feature "${annot_feature}" \
+        --path.log "${path_log}annogroups/" \
+        ${annot_snap}
+
+    pokaz_message "Step -annogroup is done!"
+fi
 
 
 # SV on SVs
@@ -226,6 +245,12 @@ elif [ "$run_sv_graph" = true ]; then # -sv_graph
     file_sv_large_on_sv=${file_sv_large%.fasta}_on_sv_blast.txt
     file_sv_large_on_sv_mv="${path_sv}nestedness_sv_large_${similarity_value}_${coverage_value}.txt"
 
+    # Tables made before -positions have no beg/end columns, the end.gap filter needs them
+    if [[ -f "$file_sv_large_on_sv_mv" ]] && ! head -n 1 "$file_sv_large_on_sv_mv" | grep -qw "beg.query"; then
+        pokaz_attention "Nestedness table has no positions, Simsearch will be rerun."
+        rm -f "$file_sv_large_on_sv_mv"
+    fi
+
     if [[ ! -f "$file_sv_large_on_sv_mv" ]]; then
         pokaz_message "Run Simsearch.."
 
@@ -233,6 +258,7 @@ elif [ "$run_sv_graph" = true ]; then # -sv_graph
                   -on_seq ${file_sv_large} \
                   -sim ${similarity_value} \
                   -cov ${coverage_value} \
+                  -positions \
                   -out ${path_sv_simsearch} \
                   -cores "${cores}"
 
@@ -252,6 +278,11 @@ elif [ "$run_sv_graph" = true ]; then # -sv_graph
         --flag.plot ${plot_families} \
         --similarity ${similarity_value} \
         --coverage ${coverage_value}
+
+    if [ $? -ne 0 ]; then
+        pokaz_error "SV-Graph was not built"
+        exit 1
+    fi
 
     Rscript $INSTALLED_PATH/analys/sv_03_graph_candidates_only.R \
             --path.sv ${path_sv} \
@@ -341,35 +372,36 @@ if [ "$run_sv_giant_nest" = true ]; then # -sv_giant_nest
 fi
 
 # Structural order of the families: LTR / TIR / poly-A
-if [ "$run_sv_te_order" = true ]; then # -sv_te_order
-
-    pokaz_stage "Structural order of SV families (LTR / TIR / poly-A)"
-
-    check_dir "$path_sv" || exit 1
-
-    file_sv_families="${path_sv}sv_families_${similarity_value}_${coverage_value}.txt"
-    file_sv_te_order="${path_sv}sv_te_order_${similarity_value}_${coverage_value}.txt"
-    file_sv_te_order_repr="${path_sv}sv_te_order_${similarity_value}_${coverage_value}_repr.txt"
-
-    if [ ! -f "${file_sv_families}" ] && [ "$run_sv_graph" = true ]; then
-        # -sv_families ran in this call and built no families
-        pokaz_attention "No SV families were built, step -sv_te_order is skipped."
-    else
-        if [ ! -f "${file_sv_families}" ]; then
-            pokaz_error "File with families does not exist: ${file_sv_families}"
-            pokaz_attention "Please run the step -sv_families with the same -sim and -cov values."
-            exit 1
-        fi
-
-        Rscript $INSTALLED_PATH/analys/sv_07_te_order.R \
-            --path.sv ${path_sv} \
-            --file.families ${file_sv_families} \
-            --file.out ${file_sv_te_order} \
-            --file.out.repr ${file_sv_te_order_repr}
-
-        pokaz_message "Step -sv_te_order is done!"
-    fi
-fi
+# Switched off, the logic is in progress
+# if [ "$run_sv_te_order" = true ]; then # -sv_te_order
+#
+#     pokaz_stage "Structural order of SV families (LTR / TIR / poly-A)"
+#
+#     check_dir "$path_sv" || exit 1
+#
+#     file_sv_families="${path_sv}sv_families_${similarity_value}_${coverage_value}.txt"
+#     file_sv_te_order="${path_sv}sv_te_order_${similarity_value}_${coverage_value}.txt"
+#     file_sv_te_order_repr="${path_sv}sv_te_order_${similarity_value}_${coverage_value}_repr.txt"
+#
+#     if [ ! -f "${file_sv_families}" ] && [ "$run_sv_graph" = true ]; then
+#         # -sv_families ran in this call and built no families
+#         pokaz_attention "No SV families were built, step -sv_te_order is skipped."
+#     else
+#         if [ ! -f "${file_sv_families}" ]; then
+#             pokaz_error "File with families does not exist: ${file_sv_families}"
+#             pokaz_attention "Please run the step -sv_families with the same -sim and -cov values."
+#             exit 1
+#         fi
+#
+#         Rscript $INSTALLED_PATH/analys/sv_07_te_order.R \
+#             --path.sv ${path_sv} \
+#             --file.families ${file_sv_families} \
+#             --file.out ${file_sv_te_order} \
+#             --file.out.repr ${file_sv_te_order_repr}
+#
+#         pokaz_message "Step -sv_te_order is done!"
+#     fi
+# fi
 
 # Consensus sequences of the families, boundaries by copies and TSD
 if [ "$run_sv_cons" = true ]; then # -sv_cons
@@ -392,6 +424,8 @@ if [ "$run_sv_cons" = true ]; then # -sv_cons
 
         Rscript $INSTALLED_PATH/analys/sv_08_family_cons.R \
             --path.sv ${path_sv} \
+            --path.cons ${path_sv_inter} \
+            --path.out ${path_sv_inter} \
             --similarity ${similarity_value} \
             --coverage ${coverage_value} \
             --cores ${cores}
@@ -408,6 +442,8 @@ if [ "$run_sv_cons" = true ]; then # -sv_cons
 
         Rscript $INSTALLED_PATH/analys/sv_09_family_extend.R \
             --path.sv ${path_sv} \
+            --path.cons ${path_sv_inter} \
+            --aln.type ${aln_type:-pan} \
             "${target_args[@]}" \
             --similarity ${similarity_value} \
             --coverage ${coverage_value} \

@@ -34,6 +34,7 @@ path_chrom="${path_inter}chromosomes/"
 path_parts="${path_chrom}parts/"
 path_parts_mirror="${path_chrom}parts_mirror/"
 path_orf="${path_inter}orf/"
+path_sv_inter="${path_inter}sv${sv_suff}/"
 path_extra="${path_inter}/extra/"
 
 path_plots="${path_project}plots/"

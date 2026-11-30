@@ -400,14 +400,10 @@ edges.solved = putEdgesBack(edges = edges.major.no.umbrella,
                             dominant.effect = dominant.effect, 
                             show.echo=T)
 
-pokaz('Filter shortcuts')
-edges.solved <- filterEdgesShortcut(edges.solved)
-pokaz('Remain Dominants')
-edges.solved <- filterEdgesDominant(edges.solved)
-pokaz('Filter Forks')
-edges.solved <- solveForkNodes(edges = edges.solved, seqs = seqs)
-pokaz('Filter Umbrella')
-edges.solved <- solveUmbrellaNodes(edges = edges.solved, seqs = seqs)
+# No second round of shortcuts, forks and umbrellas: putEdgesBack adds SVs only inside the existing components
+# and only nested into the existing SVs. Partial copies of one element are not transitively nested, 
+# so the second round would split the components on false forks and umbrellas.
+
 pokaz('Filter components')
 edges.solved <- filterEdges(edges.solved, min.comp.size = min.comp.size)
 

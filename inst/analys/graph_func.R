@@ -4,6 +4,7 @@
 #'
 #' @param g An igraph object representing the graph.
 #' @param label Logical value for node labeling (default is TRUE).
+#' @param size Size of the nodes (default is 5).
 #'
 #' @return A ggplot2 object of the visualized network graph.
 #'
@@ -23,6 +24,7 @@ ggigraph <- function(g, label = F, size = 5){
 #'
 #' @param edges.linear A list of edges in the form of a matrix (n x 2).
 #' @param label Logical value indicating whether to label the nodes (default is TRUE).
+#' @param size Size of the nodes (default is 5).
 #'
 #' @return A ggplot2 object representing the visualized network graph.
 ggedges <- function(edges.linear, label = F, size = 5){
@@ -54,6 +56,8 @@ ggedges <- function(edges.linear, label = F, size = 5){
 #'   \item \strong{"min"}: Returns the minimum value from trait sequences.
 #' }
 #' Other modes can be added as needed.
+#' @param mix.word Label for nodes with several traits in the "unique" mode (default is "Mix").
+#' @param mix.word.explain Prefix added to the list of traits in the "unique" mode when \code{explain.mix} is TRUE (default is "Mix:").
 #' 
 #' @return A vector containing the trait for each node.
 #' 
@@ -139,8 +143,6 @@ getGraphComponents <- function(edges){
 #'
 #' @param edges A data frame or matrix with two columns representing the edge list.
 #' Each row corresponds to an edge between two nodes.
-#' @param directed Logical, whether the input graph should be treated as directed.
-#' Default is \code{TRUE}, but the graph will be converted to undirected internally.
 #'
 #' @return An integer vector of community memberships, where names correspond to node labels.
 #' @examples
@@ -336,7 +338,7 @@ getEdgesIdxShortcut <- function(edges.compact) {
 #' 
 #' The edge (1) -> (3) should de removed, because path (1) -> (2) -> (3) exists.
 #'
-#' @param b.graph A list of edges in the form of a matrix (n x 2).
+#' @param edges.compact A list of edges in the form of a matrix (n x 2).
 #' @param echo Logical value for printing progress (default is TRUE).
 #'
 #' @return A list of edges without direct edges
@@ -459,11 +461,17 @@ refineDirectEdges <- function(edges.compact, echo = T){
 #' @param cov.cutoff Integer. Minimum coverage percentage to retain entries (default = NULL).
 #' @param min.len Integer. Minimum sequence length to retain entries (default = NULL).
 #' @param max.len Integer. Maximum sequence length to retain entries (default = NULL).
+#' @param names.remove Character vector. Rows with these names as query or target are removed (default = NULL).
 #' @param min.copy Integer. Minimum number of copies to retain entries (default = NULL).
+#' @param show.echo Logical. Print the number of rows after each filtration step (default = FALSE).
+#' @param end.gap Integer. Keep only rows where the hit is within this distance from an end of
+#'   the query or the target; needs position columns (default = NULL).
 #'
 #' @return A filtered data frame with the same structure as `nestedness`.
 #' @examples
+#' \dontrun{
 #' filtered <- filterNestedness(nestedness, cov.cutoff = 80, min.len = 500)
+#' }
 #' @export
 filterNestedness <- function(nestedness,
                              cov.cutoff = NULL,
@@ -481,9 +489,17 @@ filterNestedness <- function(nestedness,
   # ---- Filter by ends ----
   if(!is.null(end.gap)){
     if(end.gap <= 0) stop('Wrong value of end.gap')
+    cols.pos = c('beg.query', 'end.query', 'beg.target', 'end.target')
+    if(!all(cols.pos %in% colnames(nestedness))){
+      stop('Nestedness table has no positions; rerun simsearch with -positions')
+    }
     d.to.end = pmax(pmin(nestedness$beg.target, nestedness$length.target - nestedness$end.target),
                     pmin(nestedness$beg.query, nestedness$length.query - nestedness$end.query))
     nestedness = nestedness[d.to.end <= end.gap,,drop=F]
+
+    if(show.echo){
+      pokaz('Number of rows after filtration by ends:', nrow(nestedness))
+    }
   }
   
   # ---- Filter by names to remove ----
@@ -583,6 +599,8 @@ filterNestedness <- function(nestedness,
 #' @param min.comp.size Integer or NULL. Remove edges connected to components smaller than this size.
 #' @param remove.intercommunity Logical. If TRUE, keep only edges inside the same community.
 #' @param remove.bridges Logical. If TRUE, remove bridge edges.
+#' @param remove.singletons Logical. If TRUE, keep only edges between SVs which have at least one reciprocal edge.
+#' @param show.echo Logical. If TRUE, print the number of edges after bridge filtration.
 #'
 #' @return Filtered edge list (matrix).
 #' @examples
@@ -649,8 +667,8 @@ filterEdges <- function(edges,
     
     if (length(sv.passed) > 0) {
 
-      edges <- edges[(edges[,1]  %in% sv.passed) &
-                       (edges[,1] %in% sv.passed), , drop = FALSE]
+      edges <- edges[(edges[,1] %in% sv.passed) &
+                       (edges[,2] %in% sv.passed), , drop = FALSE]
 
     } else {
       # Return an empty data frame with the same structure if no edges remain
@@ -674,6 +692,7 @@ filterEdges <- function(edges,
 #' which should get an edge from the child node. By default the same as
 #' \code{dominant.effect}; a lower value makes the filter asymmetric: all the
 #' short variants should be attached, but not to most of the long ones.
+#' @param show.echo Logical. Not used at present.
 #'
 #' @export
 filterEdgesDominant <- function(edges,
@@ -723,6 +742,15 @@ filterEdgesDominant <- function(edges,
 }
 
 
+#' Remove Shortcut Edges in the Nestedness Graph
+#'
+#' Works on the compact graph (nodes with the same neighbours merged) and removes
+#' the edges which jump over intermediate nodes.
+#'
+#' @param edges Two-column matrix of edges between SVs.
+#' @param show.echo Logical, print the progress.
+#'
+#' @return The matrix of edges without shortcuts.
 #' @export
 filterEdgesShortcut <- function(edges, show.echo = F){
   
@@ -769,13 +797,13 @@ filterEdgesShortcut <- function(edges, show.echo = F){
 #' Restore missing SV edges to the graph
 #'
 #' Re-adds edges for structural variants (SVs) that were removed, assigning each
-#' missing SV to the component where most of its neighbors belong (if dominance
-#' > `dominant.effect`).
+#' missing SV to the component where most of its neighbors belong (if the
+#' dominance is above `dominant.effect`).
 #'
 #' @param edges Current edge list (matrix or data frame, 2 columns).
 #' @param edges.init Initial full edge list.
-#' @param echo Logical, print progress if TRUE. Default: FALSE.
 #' @param dominant.effect Numeric threshold (0–1) for dominant component membership. Default: 0.7.
+#' @param show.echo Logical, print progress if TRUE. Default: FALSE.
 #'
 #' @return Updated edge list with restored SV edges.
 #' @export
@@ -819,6 +847,10 @@ putEdgesBack <- function(edges,
   
   # Filter edges.back not to cover to top nodes
   edges.back = edges.back[!(edges.back[,1] %in% top.svs),, drop=F]
+  
+  # Nested SVs for each SV to put back
+  edges.inner = edges.init[edges.init[,2] %in% sv.back,, drop=F]
+  sv.inner = split(edges.inner[,1], edges.inner[,2])
   
   n.edges.back = -1
   while (n.edges.back != nrow(edges.back)) {
@@ -876,8 +908,24 @@ putEdgesBack <- function(edges,
     
     cnt.dominant = (cnt$percent >= dominant.effect) & (cnt$n.top > 0)
     
+    # Do not put back SVs, which would be umbrellas for independent nodes
+    idx.dominant = which(cnt.dominant)
+    if(length(idx.dominant) > 0){
+      graph.cur = getGraphCompact(edges)
+      g.cur = igraph::graph_from_data_frame(as.data.frame(graph.cur$edges), directed = TRUE,
+                                            vertices = data.frame(name = unique(graph.cur$nodes$node)))
+      for(i.cnt in idx.dominant){
+        sv.children = sv.inner[[cnt$sv[i.cnt]]]
+        sv.children = sv.children[sv.children %in% graph.cur$nodes$name]
+        if(hasIndependentNodes(g.cur, graph.cur$nodes[sv.children,]$node)){
+          if(show.echo) pokaz('Umbrella is not put back', cnt$sv[i.cnt])
+          cnt.dominant[i.cnt] = F
+        }
+      }
+    }
+    
     idx.back.sure = c(idx.back.sure, which(edges.data$combination %in% cnt$combination[cnt.dominant]))
-
+    
     if(length(idx.back.sure) > 0){
       if(show.echo) pokaz('Number of edges to put back:', length(idx.back.sure))  
       components[edges.data$sv[idx.back.sure]] = edges.data$comp[idx.back.sure]
@@ -897,16 +945,24 @@ putEdgesBack <- function(edges,
   
   }
   
-  if(nrow(edges.back) != 0){
-    edges.data = data.frame(comp1 = unname(components[edges.back[,1]]),
-                            comp2 = unname(components[edges.back[,2]]))
-    
-    edges = rbind(edges, edges.back)  
-  }
+  # The rest of edges are not put back: their SVs are not nested into the existing components,
+  # and they should not form new ones
   
   return(edges)
 }
 
+#' Attribute SVs Removed from the Graph to Its Components
+#'
+#' Iteratively puts back the SVs which are in \code{edges.init} but not in
+#' \code{edges}: an SV goes to a component when its edges point there with the
+#' dominant share.
+#'
+#' @param edges Two-column matrix of the filtered edges between SVs.
+#' @param edges.init Two-column matrix of the initial edges, before filtering.
+#' @param dominant.effect Minimal share of edges to one component to attribute an SV to it.
+#' @param show.echo Logical, print the progress.
+#'
+#' @return Named vector: the component of each SV put back, names are SV names.
 #' @export
 attributeNodes <- function(edges,
                            edges.init,
@@ -1017,6 +1073,44 @@ attributeNodes <- function(edges,
   return(components.sv.back)
 }
 
+#' Check whether some of the compact nodes are independent
+#'
+#' Two nodes are independent when there is no path between them in any
+#' direction: neither of them is nested into the other one.
+#'
+#' @param g.compact Directed graph of the compact nodes.
+#' @param nodes Names of the compact nodes.
+#'
+#' @return TRUE if at least two of the nodes are independent.
+#' @export
+hasIndependentNodes <- function(g.compact, nodes){
+  nodes = unique(nodes)
+  if(length(nodes) < 2) return(FALSE)
+  
+  d = igraph::distances(g.compact, v = nodes, to = nodes, mode = "out")
+  linked = is.finite(d) | is.finite(t(d))
+  
+  return(!all(linked))
+}
+
+#' Resolve Fork Nodes in the Nestedness Graph
+#'
+#' A fork node is nested into two or more nodes. The edges which are supported
+#' by enough common neighbours and by the coverage of the flanks remain, the rest
+#' are removed; when no edge is supported, the node is disconnected from all of them.
+#'
+#' @param edges Two-column matrix of edges between SVs.
+#' @param seqs Named vector of SV sequences.
+#' @param flank.length Length of the flanks to compare.
+#' @param cutoff.remain.edges Minimal share of common neighbours on the "from"-side to keep an edge.
+#' @param cutoff.remain.edges.to The same on the "to"-side.
+#' @param flank.cover.cutoff Minimal coverage of the flanks to keep an edge.
+#' @param show.echo Logical, print the progress.
+#' @param check.all.double Logical, consider also every merged node of the compact graph
+#' with outgoing edges, not only nodes with two or more outgoing edges.
+#' @param flank.scores Optional precomputed flank scores (from simsearch positions).
+#'
+#' @return The matrix of edges after resolving the forks.
 #' @export
 solveForkNodes <- function(edges,
                            seqs,
@@ -1038,6 +1132,8 @@ solveForkNodes <- function(edges,
   if (nrow(edges.compact) == 0) {
     return(edges)
   }
+  
+  g.compact = igraph::graph_from_edgelist(edges.compact, directed = TRUE)
   
   comp.before <- NULL
   comp.after  <- NULL
@@ -1125,6 +1221,12 @@ solveForkNodes <- function(edges,
       }
     }
     
+    # Fork is not solved: the node is nested into two independent nodes - disconnect all
+    if(hasIndependentNodes(g.compact, stat.neighbours$node.to[stat.neighbours$remain])){
+      if(show.echo) pokaz('Fork is not solved', node.from)
+      stat.neighbours$remain = F
+    }
+    
     # # Remain the shortest?
     # if(sum(stat.neighbours$remain) > 1){
     #   stat.neighbours$len.to[!stat.neighbours$remain] = 0
@@ -1155,6 +1257,22 @@ solveForkNodes <- function(edges,
   return(edges)
 }
 
+#' Resolve Umbrella Nodes in the Nestedness Graph
+#'
+#' An umbrella node contains two or more nodes. The edges which are supported
+#' by enough common neighbours and by the coverage of the flanks remain, the rest
+#' are removed; when no edge is supported, the node is disconnected from all of them.
+#'
+#' @param edges Two-column matrix of edges between SVs.
+#' @param seqs Named vector of SV sequences.
+#' @param flank.length Length of the flanks to compare.
+#' @param cutoff.remain.edges Minimal share of common neighbours on the "from"-side to keep an edge.
+#' @param cutoff.remain.edges.to The same on the "to"-side.
+#' @param flank.cover.cutoff Minimal coverage of the flanks to keep an edge.
+#' @param show.echo Logical, print the progress.
+#' @param flank.scores Optional precomputed flank scores (from simsearch positions).
+#'
+#' @return The matrix of edges after resolving the umbrellas.
 #' @export
 solveUmbrellaNodes <- function(edges,
                                seqs, 
@@ -1184,7 +1302,12 @@ solveUmbrellaNodes <- function(edges,
                                   names(graph.compact$nodes.size)[graph.compact$nodes.size == 1])
   names.umbrella.remove = graph.compact$nodes$name[graph.compact$nodes$node %in% nodes.umbrella.remove]
   edges = edges[!(edges[,2] %in% names.umbrella.remove),,drop=F]
+  
+  # Umbrella nodes on all levels, not only the top ones
+  nodes.umbrella = unique(edges.compact[duplicated(edges.compact[,2]),2])
   nodes.umbrella = setdiff(nodes.umbrella, nodes.umbrella.remove)
+  
+  g.compact = igraph::graph_from_edgelist(edges.compact, directed = TRUE)
   
   if(length(nodes.umbrella) == 0){
     return(edges)
@@ -1264,6 +1387,12 @@ solveUmbrellaNodes <- function(edges,
       }
     }
     
+    # Umbrella is not solved: the node contains two independent nodes - disconnect all
+    if(hasIndependentNodes(g.compact, stat.neighbours$node.from[stat.neighbours$remain])){
+      if(show.echo) pokaz('Umbrella is not solved', node.to)
+      stat.neighbours$remain = F
+    }
+    
     # # Remain the longest and those which match with the longest
     # if(sum(stat.neighbours$remain) > 1){
     #   stat.neighbours$len.from[!stat.neighbours$remain] = 0
@@ -1295,6 +1424,11 @@ solveUmbrellaNodes <- function(edges,
   return(edges)
 }
 
+#' Coverage Cutoff as a Fraction
+#'
+#' @param cov.cutoff Coverage cutoff, as a fraction (0..1) or as a percentage (10..100).
+#'
+#' @return The cutoff as a fraction.
 #' @export
 normalizeCovCutoff <- function(cov.cutoff) {
   if (cov.cutoff >= 10 && cov.cutoff <= 100) {
@@ -1426,6 +1560,13 @@ getComponentSequences <- function(seqs.names.comp,
   
 }
 
+#' Keep Alignment Columns Present in Enough Sequences
+#'
+#' @param aln Alignment: character vector of aligned sequences, or a matrix.
+#' @param min.presence.freq Minimal number of non-gap characters in a column to keep it.
+#' @param show.echo Logical, print the number of removed sequences.
+#'
+#' @return The reduced alignment, of the same type as the input.
 #' @export
 reduceAlnFreq <- function(aln, 
                           min.presence.freq = 3,
@@ -1464,6 +1605,17 @@ reduceAlnFreq <- function(aln,
   
 }
 
+#' Trim Poorly Aligned Flanks of an Alignment
+#'
+#' Keeps the alignment between the first and the last stretch of conserved columns.
+#'
+#' @param aln Alignment: character vector of aligned sequences, or a matrix.
+#' @param freq.min.presence Minimal count of the major nucleotide in a conserved column.
+#' @param prop.same Minimal share of the major nucleotide in a conserved column.
+#' @param stretch.length Minimal number of consecutive conserved columns.
+#' @param show.echo Logical, print the number of removed sequences.
+#'
+#' @return The trimmed alignment, of the same type as the input.
 #' @export
 reduceAlnFlank <- function(aln, 
                            freq.min.presence = 3,
@@ -1521,6 +1673,13 @@ reduceAlnFlank <- function(aln,
   
 }
 
+#' Edges of One Graph Component
+#'
+#' @param edges Two-column matrix of edges between SVs.
+#' @param components Named vector of component numbers, names are SV names.
+#' @param i.comp Number of the component.
+#'
+#' @return The edges with both ends in the component, or NULL if the component does not exist.
 #' @export
 getFmilyEdges <- function(edges, components, i.comp){
   sv.comp = names(components)[components == i.comp]
@@ -1598,6 +1757,12 @@ getFlankScores <- function(nestedness, flank.length = 200){
 #'
 #' The covered span of the parent, \code{beg..end}, is intersected with its first
 #' and last \code{n.cut} positions, \code{n.cut = min(flank.length, len.child, len.parent)}.
+#'
+#' @param beg Start of the covered span in the parent.
+#' @param end End of the covered span in the parent.
+#' @param len.child Length of the child sequence.
+#' @param len.parent Length of the parent sequence.
+#' @param flank.length Maximal length of a flank, bp (default is 200).
 #'
 #' @return The largest covered fraction of the two flanks.
 scoreFlankSpan <- function(beg, end, len.child, len.parent, flank.length = 200){
