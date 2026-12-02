@@ -27,6 +27,7 @@ fi
 source $INSTALLED_PATH/utils/chunk_error_control.sh
 source $INSTALLED_PATH/utils/utils_bash.sh
 source $INSTALLED_PATH/utils/help_pannagram.sh
+flag_n="T"   # options only for pannagram_n
 source $INSTALLED_PATH/utils/argparse_pannagram.sh
 source $INSTALLED_PATH/utils/chunk_paths.sh
 
@@ -444,11 +445,18 @@ with_level 2 pokaz_message "Number of cores: ${cores}"
 # Check previous command
 # pokaz_stage "Setup Logs"
 file_params="${path_log}command.log"
+aligner="${PANNAGRAM_ALIGNER:-blast}"
 
 if [[ -f "$file_params" ]]; then
 
     # Loading previous parameters
     source "$file_params"
+
+    # Projects before this check were made with BLAST or have no record
+    if [[ "${prev_aligner:-blast}" != "$aligner" ]]; then
+        pokaz_error "Error: Aligner has been changed: ${prev_aligner:-blast} -> $aligner. Use another -path_project."
+        exit 1
+    fi
 
     if [[ "$prev_mode_pangen" != "$mode_pangen" ]]; then
         if [[ "$prev_mode_pangen" == "$name_mode_ref" && "$mode_pangen" == "$name_mode_pre" ]]; then
@@ -483,6 +491,7 @@ echo "prev_part_len=${part_len}" >> "$file_params"
 echo "prev_purge_reps=${purge_reps}" >> "$file_params"
 echo "prev_p_ident=${p_ident}" >> "$file_params"
 echo "prev_p_ident_gap=${p_ident_gap}" >> "$file_params"
+echo "prev_aligner=${aligner}" >> "$file_params"
 
 
 # Check Steps
@@ -736,7 +745,10 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
         rm -f ${path_log_step}*
     fi
 
-    # Run the step
+    # Run the step (no parts for FastGA on whole genomes)
+    if [ "${PANNAGRAM_ALIGNER}" == "fastga_whole" ] && [ -z "${flag_rev}" ]; then
+        with_level 1 pokaz_message "FastGA on whole genomes: no parts."
+    else
     Rscript $INSTALLED_PATH/pangen/query_02_to_parts.R --path.chr ${path_chrom} \
             --path.parts ${path_parts} \
             --part.len $part_len \
@@ -746,6 +758,7 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
             ${option_purge_reps}  \
             ${option_mirror}  ${option_rev}  \
             --path.log ${path_log_step} --log.level ${log_level}
+    fi
 
     # Done
     mark_step_done
@@ -762,9 +775,28 @@ source $INSTALLED_PATH/utils/chunk_step_done.sh
 # Aligner for the parts and the gaps steps: BLAST (default) or FastGA.
 # PANNAGRAM_ALIGNER=fastga runs the *_ga.sh twins, which write the same
 # BLAST-format tables, so everything downstream is unchanged.
+# PANNAGRAM_ALIGNER=fastga_whole: FastGA on whole genomes, no parts at all
+# (query_03_fastga_whole_ga.sh + synteny_01_majoir_ga.R).
+# Gaps are short: FastGA pays its fixed cost on each of them, so with fastga_whole
+# the gaps stay with BLAST.
+script_parts="query_03_blast_parts"
+script_maj="synteny_01_majoir"
+script_gaps="synteny_03_get_gaps"
+script_merge="synteny_05_merge_gaps"
+gaps_suffix=""
 if [ "${PANNAGRAM_ALIGNER}" == "fastga" ]; then
     aln_suffix="_ga"
+    gaps_suffix="_ga"
     with_level 1 pokaz_message "Aligner: FastGA"
+elif [ "${PANNAGRAM_ALIGNER}" == "fastga_whole" ]; then
+    aln_suffix="_ga"
+    if [ -z "${flag_rev}" ]; then
+        script_parts="query_03_fastga_whole"
+        script_maj="synteny_01_majoir_ga"
+        script_gaps="synteny_03_get_gaps_ga"
+        script_merge="synteny_05_merge_gaps_ga"
+    fi
+    with_level 1 pokaz_message "Aligner: FastGA, whole genomes"
 else
     aln_suffix=""
 fi
@@ -830,7 +862,7 @@ for ref0 in "${refs_all[@]}"; do
         with_level 2 pokaz_message "Run BLAST."    
 
         # Blast parts on the reference genome
-        $INSTALLED_PATH/pangen/query_03_blast_parts${aln_suffix}.sh \
+        $INSTALLED_PATH/pangen/${script_parts}${aln_suffix}.sh \
                 -path_chrom ${path_chrom} \
                 -path_parts ${path_parts} \
                 -path_result ${path_blast_parts} \
@@ -892,7 +924,7 @@ for ref0 in "${refs_all[@]}"; do
         fi    
         
         # Run the step
-        Rscript $INSTALLED_PATH/pangen/synteny_01_majoir.R  \
+        Rscript $INSTALLED_PATH/pangen/${script_maj}.R  \
                 --path.blast ${path_blast_parts} \
                 --path.aln ${path_alignment_ref} \
                 --ref ${ref0}   \
@@ -1026,7 +1058,7 @@ for ref0 in "${refs_all[@]}"; do
         fi  
 
         # Run
-        Rscript $INSTALLED_PATH/pangen/synteny_03_get_gaps.R \
+        Rscript $INSTALLED_PATH/pangen/${script_gaps}.R \
                 --path.chr ${path_chrom} \
                 --path.aln ${path_alignment_ref} \
                 --path.gaps  ${path_gaps} \
@@ -1081,7 +1113,7 @@ for ref0 in "${refs_all[@]}"; do
         fi  
 
         # Run BLAST for gaps
-        $INSTALLED_PATH/pangen/synteny_04_blast_gaps${aln_suffix}.sh \
+        $INSTALLED_PATH/pangen/synteny_04_blast_gaps${gaps_suffix}.sh \
                 -path_gaps ${path_gaps} \
                 -cores ${cores} \
                 -log_path ${path_log_step} \
@@ -1129,7 +1161,7 @@ for ref0 in "${refs_all[@]}"; do
         fi  
 
         # Run the step
-        Rscript $INSTALLED_PATH/pangen/synteny_05_merge_gaps.R  \
+        Rscript $INSTALLED_PATH/pangen/${script_merge}.R  \
                 --path.chr ${path_chrom}\
                 --path.aln ${path_alignment_ref} \
                 --path.gaps ${path_gaps}   \

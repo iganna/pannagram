@@ -92,6 +92,8 @@ PARAMETERS EXPLAINED:
         -no_plot                    Flag to skip the synteny plotting step (step numbering is preserved);
         -keep_inter                 Flag to keep intermediate files, which are removed by default;
         -no_trans                   pannagram_n: skip the translocation check (trans_*.h5);
+        -fastga                     pannagram_n: FastGA on whole genomes instead of BLAST of parts,
+                                    -part_len and -word_size are not used; gaps stay with BLAST;
         -purge_repeats              Flag for filtering of repeats (default is no filtering);
         -p_ident P_IDENT            Percentage identity threshold (default: 85);
         -part_len PART_LEN          Fragments to which each chromosome should be cut (default value: 1000).

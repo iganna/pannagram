@@ -44,6 +44,12 @@ while [ $# -gt 0 ]; do
         -no_plot|-noplot) no_plot="T";      shift 1 ;; # skip the synteny plotting step (numbering is preserved)
         -keep_inter|-keep_intermediate) keep_inter="T"; shift 1 ;;
         -no_trans)       no_trans="T";      shift 1 ;; # pannagram_n: skip the translocation check
+        -fastga)                                       # pannagram_n: FastGA on whole genomes instead of BLAST of parts
+            if [ "$flag_n" != "T" ]; then
+                pokaz_error "Option -fastga works only in pannagram_n"
+                exit 1
+            fi
+            PANNAGRAM_ALIGNER="fastga_whole"; shift 1 ;;
         
         
         # REF-based
