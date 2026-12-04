@@ -119,17 +119,42 @@ function process_fastga_normal {
             return 0
         fi
 
-        # Each gap batch is used by one search only: FastGA indexes both files
-        # in its own temporary folder, nothing is kept.
+        # FastGA writes its index next to the fasta, and chunks q<N> share one base file:
+        # private copies in a temporary folder. Records of only N (FAtoGDB fails) are dropped.
         tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/fastga_gaps.XXXXXX")
-        set -o pipefail
-        FastGA -T1 -P"${tmp_dir}" -pafS -i"${fga_ident}" -l"${min_len}" \
-               "${path_gaps}${query_file}" "${path_gaps}${base_file}" 2>> "$file_log" \
-          | python3 "${paf2blast}" --paf - --out "${path_gaps}${out_file}" \
+        for f in "$query_file" "$base_file"; do
+            awk '/^>/ { if (h != "" && s ~ /[ACGTacgt]/) print h "\n" s; h = $0; s = ""; next }
+                 { s = s $0 }
+                 END { if (h != "" && s ~ /[ACGTacgt]/) print h "\n" s }' \
+                "${path_gaps}${f}" > "${tmp_dir}/${f}"
+        done
+        if ! grep -q '^>' "${tmp_dir}/${query_file}" || ! grep -q '^>' "${tmp_dir}/${base_file}"; then
+            > "${path_gaps}${out_file}"
+            rm -rf "${tmp_dir}"
+            echo "Done." >> "$file_log"
+            return 0
+        fi
+        # FastGA sometimes fails on a short -l ("Cannot write overlap gather file"):
+        # then again with a longer one
+        status=1
+        for l_try in "${min_len}" 60 100; do
+            FastGA -T1 -P"${tmp_dir}" -pafS -i"${fga_ident}" -l"${l_try}" \
+                   "${tmp_dir}/${query_file}" "${tmp_dir}/${base_file}" \
+                   > "${tmp_dir}/out.paf" 2> "${tmp_dir}/err.txt"
+            status=$?
+            grep -v "Completed" "${tmp_dir}/err.txt" >> "$file_log"
+            if [ $status -eq 0 ] && ! grep -q "Cannot write overlap" "${tmp_dir}/err.txt"; then
+                break
+            fi
+            status=1
+            echo "FastGA -l${l_try} has failed" >> "$file_log"
+        done
+        if [ $status -eq 0 ]; then
+            python3 "${paf2blast}" --paf "${tmp_dir}/out.paf" --out "${path_gaps}${out_file}" \
                     --query "${path_gaps}${query_file}" \
                     --p_ident "${p_ident}" --max_hsps "${max_hsps}" >> "$file_log" 2>&1
-        status=$?
-        set +o pipefail
+            status=$?
+        fi
         rm -rf "${tmp_dir}"
         [ $status -eq 0 ] || return 1
 
