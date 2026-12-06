@@ -40,6 +40,23 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// alignPairCpp
+IntegerMatrix alignPairCpp(std::string a, std::string b, int match, int mismatch, int gap_open, int gap_ext, int end_open);
+RcppExport SEXP _pannagram_alignPairCpp(SEXP aSEXP, SEXP bSEXP, SEXP matchSEXP, SEXP mismatchSEXP, SEXP gap_openSEXP, SEXP gap_extSEXP, SEXP end_openSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< std::string >::type a(aSEXP);
+    Rcpp::traits::input_parameter< std::string >::type b(bSEXP);
+    Rcpp::traits::input_parameter< int >::type match(matchSEXP);
+    Rcpp::traits::input_parameter< int >::type mismatch(mismatchSEXP);
+    Rcpp::traits::input_parameter< int >::type gap_open(gap_openSEXP);
+    Rcpp::traits::input_parameter< int >::type gap_ext(gap_extSEXP);
+    Rcpp::traits::input_parameter< int >::type end_open(end_openSEXP);
+    rcpp_result_gen = Rcpp::wrap(alignPairCpp(a, b, match, mismatch, gap_open, gap_ext, end_open));
+    return rcpp_result_gen;
+END_RCPP
+}
 // repeatScoreVecCpp
 NumericVector repeatScoreVecCpp(CharacterVector s, int wsize, int dup_cutoff);
 RcppExport SEXP _pannagram_repeatScoreVecCpp(SEXP sSEXP, SEXP wsizeSEXP, SEXP dup_cutoffSEXP) {
@@ -57,6 +74,7 @@ END_RCPP
 static const R_CallMethodDef CallEntries[] = {
     {"_pannagram_dotHitsCpp", (DL_FUNC) &_pannagram_dotHitsCpp, 4},
     {"_pannagram_hspPiecesCpp", (DL_FUNC) &_pannagram_hspPiecesCpp, 6},
+    {"_pannagram_alignPairCpp", (DL_FUNC) &_pannagram_alignPairCpp, 7},
     {"_pannagram_repeatScoreVecCpp", (DL_FUNC) &_pannagram_repeatScoreVecCpp, 3},
     {NULL, NULL, 0}
 };
