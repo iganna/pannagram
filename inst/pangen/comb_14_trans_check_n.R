@@ -131,7 +131,7 @@ parts.all = list()
 st.all = list()
 
 for(s.comb in combs){
-  i.chr = chr.of[s.comb]
+  i.chr = unname(chr.of[s.comb])
   P = pan[[s.comb]]
   pokaz('Chromosome', i.chr, 'length of the pangenome', P$len, file=file.log.main, echo=echo.main)
 

@@ -344,7 +344,7 @@ loop.function <- function(f.maj,
 
     d1 = d1.v[irow]
     d2 = d2.v[irow]
-    if(d1 * d2 == 0) next  # Glue Zero, but not necessary
+    if((d1 == 0) || (d2 == 0)) next  # Glue Zero, but not necessary
     
     # Short gaps will be covered later!!!
     # if((d1 <= len.blast) & (d2 <= len.blast)){

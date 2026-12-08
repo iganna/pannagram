@@ -4,27 +4,28 @@
 #' It processes data for a specified number of chromosomes and modifies annotations according to
 #' the mappings in the MSA.
 #'
-#' @param path.cons String path to MSA files.
 #' @param acc1 String representing the first accession (which has the annotation).
 #' @param acc2 String representing the second accession (which annotation you want to produce).
 #' @param gff1 DataFrame of GFF annotations of the first accession to be converted.
-#' @param n.chr Number of chromosomes to process (default is 5).
-#' @param exact.match Logical flag determining the use of exact position matching (default is TRUE).
-#' @param max.chr.len Maximum chromosome length (default is 35 * 10^6).
-#' @param gr.accs.e Path to access data in the HDF5 file (default is "accs/").
-#' @param echo Logical flag for messages during execution (default is TRUE).
-#' @param ref.acc String identifier for the accession, which was used to sort the MSA position order.
+#' @param path.proj String path to the Pannagram project folder (MSA files are taken from features/alignments/).
 #' @param aln.type String specifying the prefix or type of alignment data being used; this might include prefixes such as 'pan' for generic MSA or 'comb_' for combined reference-based alignments.
-#' @param pangenome.name String specifying a name to represent the pangenomic coordinate system if one of the accessions is named 'pangen', enabling transfers with pangenome coordinates.
+#' @param ref.acc String identifier for the accession, which was used to sort the MSA position order.
+#' @param exact.match Logical flag determining the use of exact position matching (default is TRUE).
 #' @param s.chr String used to split the chromosomal name and extract the chromosome number, following a specific pattern such as '*_ChrX' where 'X' denotes a chromosome number.
+#' @param echo Logical flag for messages during execution (default is FALSE).
+#' @param pangenome.name String specifying a name to represent the pangenomic coordinate system if one of the accessions is named 'pangen', enabling transfers with pangenome coordinates.
+#' @param remain Logical; if TRUE, return all columns of \code{gff1}, otherwise only the first nine GFF columns (default is FALSE).
+#' @param ... For Pannagram v1.1 output, \code{path.cons} (or \code{path.msa}) with the path to MSA files instead of \code{path.proj}.
 #' 
-#' @return A list with three elements: gff2.loosing (lost annotations),
-#' gff2.remain (remaining annotations), idx.remain (indexes of remaining annotations).
+#' @return Data frame of the annotations converted to \code{acc2}, in GFF format.
+#' Annotations which can not be transferred (they fall into a gap or across the
+#' border of a synteny block) are dropped. Columns are as in \code{gff1} when
+#' \code{remain} is TRUE, otherwise the first nine GFF columns.
 #' 
 #' @examples
-#' library(rhdf5)
-#' # Example of function usage:
-#' gff_data <- gffgff("path/to/consensus/", "acc1", "acc2", gff1)
+#' \dontrun{
+#' gff_data <- gff2gff("acc1", "acc2", gff1, path.proj = "path/to/project/")
+#' }
 #' 
 #' @export
 gff2gff <- function(acc1, acc2, # if one of the accessions is called 'pangen', then transfer is with pangenome coordinate
@@ -255,15 +256,13 @@ gff2gff <- function(acc1, acc2, # if one of the accessions is called 'pangen', t
 #' from one genomic accession to another. It processes annotations and modifies them based
 #' on the MSA mappings.
 #'
-#' @param path.cons String specifying the path to the directory containing MSA files.
-#' @param acc1 String identifier for the first accession, which contains the original annotations.
-#' @param acc2 String identifier for the second accession, to which annotations are being transferred.
 #' @param bed1 DataFrame containing the BED annotations of the first accession.
 #' @param ... Additional parameters passed to the gff2gff function, such as:
+#'   - acc1: String identifier for the first accession, which contains the original annotations.
+#'   - acc2: String identifier for the second accession, to which annotations are being transferred.
+#'   - path.proj: String specifying the path to the Pannagram project folder.
 #'   - ref.acc: String identifier for the accession used in to sort the positions in MSA.
-#'   - n.chr: Integer specifying the number of chromosomes to process.
 #'   - exact.match: Logical flag indicating whether exact position matching should be used.
-#'   - gr.accs.e: String specifying the path within the HDF5 file to access data.
 #'   - aln.type: String specifying the prefix of alignment files being used.
 #'   - echo: Logical flag to enable or disable messages during the function's execution.
 #'   - pangenome.name: String specifying a name to represent the pangenomic coordinate system.
@@ -272,9 +271,10 @@ gff2gff <- function(acc1, acc2, # if one of the accessions is called 'pangen', t
 #' @return A DataFrame in BED format containing the converted annotations.
 #'
 #' @examples
-#' library(rhdf5) # hypothetical example, adjust according to actual usage
+#' \dontrun{
 #' bed_data <- read.table("path/to/data.bed", header = TRUE, sep = "\t")
-#' converted_bed <- bed2bed("path/to/consensus/", "acc1", "acc2", bed_data)
+#' converted_bed <- bed2bed(bed_data, acc1 = "acc1", acc2 = "acc2", path.proj = "path/to/project/")
+#' }
 #'
 #' @export
 bed2bed <- function(bed1, 
@@ -308,6 +308,14 @@ bed2bed <- function(bed1,
 }
 
 
+#' Convert Positions between Accessions
+#'
+#' Wrapper over \code{gff2gff} for single positions.
+#'
+#' @param pos1 Data frame with three columns: chromosome, position and information.
+#' @param ... Other arguments passed to \code{gff2gff}.
+#'
+#' @return Data frame of the same format with the converted positions.
 #' @export
 pos2pos <- function(pos1, 
                     ... # Use '...' to capture all other arguments
@@ -349,9 +357,10 @@ pos2pos <- function(pos1,
 #' @return A modified data frame with chromosome information extracted.
 #' 
 #' @examples
-#' # Example usage
+#' \dontrun{
 #' gff_data <- read.table("data.gff", header = FALSE)
-#' matchChromosomeFormat(gff_data, "chr") # Matches chromosome format starting with "chr"
+#' extractChrByFormat(gff_data, "chr") # Matches chromosome format starting with "chr"
+#' }
 #' 
 extractChrByFormat <- function(gff, s.chr){
   
@@ -490,33 +499,48 @@ getMxFragment <- function(path.cons,
 #' Fill a vector with 1 corresponding to Begin and End positions in GFF Annotations
 #' 
 #' @param len.acc Integer, length of the vector.
-#' @param gff Data frame with `beg` and `end` columns for GFF annotations.
+#' @param gff Data frame with `beg` and `end` columns for GFF annotations: whole
+#' numbers, \code{1 <= beg <= end}; intervals are closed and must not overlap.
+#' An annotation which ends after \code{len.acc} is dropped as a whole.
+#' Optional column `idx` gives the values to fill, otherwise 1, 2, ... in the order of `beg`.
 #' 
-#' @return Numeric vector with marks for GFF annotation regions.
+#' @return Numeric vector of length \code{len.acc}: the value of the annotation at
+#' each of its positions, 0 outside the annotations.
 #' 
 #' @examples
 #' fillBegEnd(100, data.frame(beg = c(10, 30), end = c(20, 40)))
 #' @export
 fillBegEnd <- function(len.acc, gff){
-  g = rep(0, len.acc)
-  
+  # One extra position for the step down after an annotation which ends at len.acc
+  g = rep(0, len.acc + 1)
+
   gff = gff[gff$end <= len.acc,] # remove genes which are over the aligned regions
   gff = gff[order(gff$beg),]
-  
-  # Check for the overlap
-  diff = gff$beg[-1] < gff$end[-nrow(gff)]
+
+  # Positions are whole numbers, 1 <= beg <= end
+  idx.wrong = is.na(gff$beg) | is.na(gff$end) | 
+    (gff$beg != round(gff$beg)) | (gff$end != round(gff$end)) |
+    (gff$beg < 1) | (gff$beg > gff$end)
+  if(any(idx.wrong)) {
+    print(gff[idx.wrong,])
+    stop('Wrong coordinates in GFF')
+  }
+
+  # Check for the overlap; intervals are closed, so a shared position is an overlap too
+  diff = gff$beg[-1] <= gff$end[-nrow(gff)]
   if(sum(diff) > 0) {
     print(gff[min(which(diff)) + (0:1),])
-    stop(paste('Overlap in GFF, accession', acc)) 
+    stop('Overlap in GFF')
   }
-  
+
   if(!('idx' %in% colnames(gff))){
     gff$idx = seq_len(nrow(gff))
   }
+  # Step up at the beginning and down right after the end.
+  # The next annotation can begin right after the end, so the steps are added
   g[gff$beg] = gff$idx
-  g[gff$end] = gff$idx * (-1)
-  g = cumsum(g)
-  g[gff$end] = gff$idx
+  g[gff$end + 1] = g[gff$end + 1] - gff$idx
+  g = cumsum(g)[seq_len(len.acc)]
   return(g)
 }
 
@@ -530,10 +554,11 @@ fillBegEnd <- function(len.acc, gff){
 #' includes and overlaps from the dataset, returning a list with indices of includes, overlaps, and the 
 #' remaining GFF data.
 #'
-#' @param gff.cut A data frame representing GFF annotations, expected to contain `beg`, `end`, and `V1` 
+#' @param gff A data frame representing GFF annotations, expected to contain `beg`, `end`, and `V1` 
 #' columns, where `beg` and `end` represent the start and end of the annotations, respectively, and 
 #' `V1` indicates the annotation type. The data frame should also contain an `idx` column, which uniquely 
 #' identifies each annotation.
+#' @param echo Logical flag to print the number of found includes and overlaps at each iteration (default is FALSE).
 #'
 #' @return A list containing three elements: `idx.include`, a data frame with `child` and `parent` indices 
 #' indicating include relationships; `idx.overlap`, a vector of indices indicating overlaps; and `gff.cut`, 
@@ -591,6 +616,7 @@ findIncludeAndOverlap <- function(gff, echo = F){
 #' non-zero elements after removing consecutive duplicates.
 #'
 #' @param g Numeric vector to be checked for translocations.
+#' @param raise.error Logical; if TRUE, stop with an error when a translocation is found (default is FALSE).
 #' 
 #' @return NULL
 #' 

@@ -141,7 +141,7 @@ loop.function <- function(s.comb, echo = T){
       len.genome = nchar(genome)
       
       if((nrow(ivl) > 0) && (max(ivl$acc.beg + (ivl$delta > 0) * (ivl$len - 1)) > len.genome)) {
-        stop('Length of the genome is shorter than the idex involded')
+        stop('Length of the genome is shorter than the index involved')
       }
       
       # Sequence of the alignment: pieces of the genome between gaps.

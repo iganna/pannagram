@@ -389,7 +389,7 @@ for(s.comb in s.combinations){
     sv.beg[sv.end[,acc] == 0, acc] = 0
     sv.end[sv.beg[,acc] == 0, acc] = 0
     
-    idx = which(sv.beg[, acc] * sv.end[,acc] < 0)
+    idx = which(sign(sv.beg[, acc]) * sign(sv.end[,acc]) < 0)
     if(length(idx) > 0){
       sv.beg[idx, acc] = 0
       sv.end[idx, acc] = 0

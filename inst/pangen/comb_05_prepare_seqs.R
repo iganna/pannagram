@@ -113,7 +113,7 @@ getSeqsByIdx <- function(idx, v.beg, v.end, acc, genome) {
     p2 = v.end[idx, acc]
   )
   
-  if (any(df$p1 * df$p2 < 0)) {
+  if (any(sign(df$p1) * sign(df$p2) < 0)) {
     stop("Error: beg and end positions have different sign")
   }
   

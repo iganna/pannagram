@@ -115,6 +115,9 @@ loop.function <- function(s.comb, echo = T){
     } else {
       
       v = h5read(file.comb, paste0(gr.accs.e, acc))
+      if(length(dim(v)) == 2) {
+        stop('The alignment is in the interval format: this project was produced by pannagram_n, use features_n')
+      }
       v.na = is.na(v)
       v[v.na] = 0
       
@@ -134,7 +137,7 @@ loop.function <- function(s.comb, echo = T){
       genome = seq2nt(genome)
       genome = toupper(genome)
       
-      if(max(abs(v)) > length(genome)) stop('Length of the genome is shorter than the idex involded')
+      if(max(abs(v)) > length(genome)) stop('Length of the genome is shorter than the index involved')
       
       s = rep('-', length(v))
       idx.plus = (v > 0)
