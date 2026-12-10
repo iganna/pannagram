@@ -2,6 +2,7 @@
 #include <vector>
 #include <algorithm>
 #include <cstring>
+#include <climits>
 using namespace Rcpp;
 
 // Repeat score for a vector of sequences, matching the pure-R repeatScore()
@@ -10,8 +11,8 @@ using namespace Rcpp;
 //   sum(cnt[cnt > dup_cutoff]) / (nchar - wsize + 1).
 // The duplicate structure is invariant to how symbols are encoded, so each part
 // gets its own compact symbol map (0..base-1); the window key is the base-`base`
-// polynomial packed into a 64-bit integer (safe: base is the number of distinct
-// bytes in the part, so base^wsize fits in uint64 for any realistic sequence).
+// polynomial packed into a 64-bit integer. When base^wsize does not fit in 64
+// bits (e.g. wsize > 32 for ACGT), the windows are compared as strings instead.
 // Parts shorter than `wsize` return NA_real_ so the caller can reproduce the
 // exact (degenerate) R value for those rare tail parts.
 // [[Rcpp::export]]
@@ -34,8 +35,33 @@ NumericVector repeatScoreVecCpp(CharacterVector s, int wsize = 11, int dup_cutof
       unsigned char c = (unsigned char) str[i];
       if(lut[c] < 0) lut[c] = base++;
     }
+    // Keys are exact only while base^wsize fits in 64 bits
+    bool fits = true;
     pw[0] = 1ULL;
-    for(int j = 1; j < wsize; j++) pw[j] = pw[j-1] * (unsigned long long) base;
+    for(int j = 1; j <= wsize && fits; j++){
+      if(pw[j-1] > ULLONG_MAX / (unsigned long long) base){ fits = false; break; }
+      if(j < wsize) pw[j] = pw[j-1] * (unsigned long long) base;
+    }
+
+    // Longer windows: sort and compare the windows themselves
+    if(!fits){
+      std::vector<const char*> wnd((size_t) nw);
+      for(R_xlen_t i = 0; i < nw; i++) wnd[i] = str + i;
+      std::sort(wnd.begin(), wnd.end(), [wsize](const char* a, const char* b){
+        return std::memcmp(a, b, (size_t) wsize) < 0;
+      });
+      long long num = 0;
+      R_xlen_t i = 0;
+      while(i < nw){
+        R_xlen_t j = i + 1;
+        while(j < nw && std::memcmp(wnd[j], wnd[i], (size_t) wsize) == 0) ++j;
+        long long cnt = (long long)(j - i);
+        if(cnt > dup_cutoff) num += cnt;
+        i = j;
+      }
+      out[si] = (double) num / (double) nw;
+      continue;
+    }
 
     // Window keys
     keys.clear(); keys.reserve((size_t) nw);

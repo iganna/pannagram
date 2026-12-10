@@ -2,6 +2,14 @@ suppressMessages({
   library(crayon)
 })
 
+# Functions of the base and imported packages used without '::' in the package code
+#' @importFrom grDevices colorRamp colorRampPalette dev.off pdf png rgb
+#' @importFrom stats aggregate as.dist ave cutree dist embed hclust pbinom setNames var
+#' @importFrom utils adist head install.packages read.table tail write.table
+#' @importFrom igraph components graph_from_data_frame induced_subgraph
+#' @importFrom ape is.rooted dist.nodes Ntip
+NULL
+
 #' Read FASTA File
 #'
 #' This function reads a FASTA file and returns a named vector of sequences.
@@ -16,6 +24,8 @@ suppressMessages({
 #' @param file.fasta A string, the path to the FASTA file to be read.
 #' 
 #' @param stop.on.error Should the function stop if FASTA file is empty or has header-sequence missmatch
+#' 
+#' @param keep.spaces.in.names Logical. If FALSE (default), spaces and tabs in sequence names are replaced by '_'.
 #' 
 #' @return A named vector where the names are the sequence headers
 #'
@@ -109,8 +119,9 @@ readFasta <- function(file.fasta, stop.on.error = T, keep.spaces.in.names = F) {
 #'
 #' @param sequences A vector of sequences to be written to the FASTA file.
 #' @param file A string specifying the path to the output FASTA file.
-#' @param seq.pref A string used as a prefix for sequence names when names are not provided
-#' in the sequences vector. Default is "seq". Names will be constructed as seq.pref_1, seq.pref_2, etc.
+#' @param seq.names Optional character vector of sequence names. If NULL, names of `sequences` are used.
+#' @param pref A string used as a prefix for sequence names when neither `seq.names` nor names
+#' of `sequences` are provided. Default is NULL, which gives names seq_1, seq_2, etc.
 #' @param append Logical. If TRUE, sequences will be appended to the file (if it exists). 
 #' If FALSE, the function will overwrite the file with the new sequences. Default is FALSE.
 #'
@@ -161,6 +172,9 @@ writeFasta <- function(sequences, file, seq.names = NULL, pref = NULL, append = 
 #'
 #' @param sequence A character string representing the sequence to be split.
 #' @param n Numeric. The desired length for each chunk. Default is 5000.
+#' @param step Integer. Number of first characters to skip before chunking. Default is 0.
+#' @param merge Logical. If TRUE (default), return chunks as strings; if FALSE, return a character
+#' matrix with one chunk per row, the last row padded with ''.
 #'
 #' @return A vector of character strings, where each string represents a chunk of the sequence.
 #'
@@ -386,6 +400,8 @@ mx2seq <- function(mx) {
 #' between rows is defined as the count of differing columns between them.
 #'
 #' @param mx A numeric or logical matrix. Each row is compared with every other row.
+#' @param ratio Logical. Currently ignored: it is set to TRUE inside, so the distance is always
+#' 1 minus the share of matching non-gap positions.
 #'
 #' @author Anna A. Igolkina 
 #' @export
@@ -456,6 +472,9 @@ mx2pos <- function(mx, n.flank = 0){
 #' @param mx A character matrix where each row represents a aligned sequence and each column represents a position.
 #' @param s.val Character vector specifying valid sequence characters, defaults to c('A', 'C', 'G', 'T').
 #'        Values are case-insensitive.
+#' @param amount Integer or NULL. If NULL (default), return the consensus vector; otherwise return a matrix
+#'        of `amount` consensus rows, where extra rows keep the consensus only in columns with enough non-gap symbols.
+#' @param use.gap Logical. If TRUE, the gap '-' is also counted as a valid consensus character. Default is FALSE.
 #'
 #' @return A character vector of length equal to the number of columns in `mx`, containing the consensus sequence.
 #'
@@ -516,6 +535,7 @@ mx2cons <- function(mx,
 #'
 #' @param mx Alignment matrix where each row represents a sequence and each
 #' column represents a nucleotide position in alignment.
+#' @param gap.flag Logical. If TRUE, add a fifth row with the count of gaps '-'. Default is FALSE.
 #'
 #' @return A numeric matrix with 4 rows, each representing one of the nucleotides
 #' ('A', 'C', 'G', 'T'). The columns correspond to the positions in the input alignment,
@@ -662,10 +682,8 @@ translateSeq <- function(seq) {
 #' @param orf.min.len An integer value specifying the minimum length for an ORF to be considered valid. Default is 25.
 #'
 #' @return A list with two components:
-#' \itemize{
-#'   \item{\code{pos}:}{A matrix with two columns indicating the start and end positions of each ORF within the amino acid sequence.}
-#'   \item{\code{orf}:}{A named character vector where each element is an ORF sequence, and names provide the original sequence name (if available), ORF, start and end positions, and ORF length.}
-#' }
+#' \item{pos}{A matrix with two columns indicating the start and end positions of each ORF within the amino acid sequence.}
+#' \item{orf}{A named character vector where each element is an ORF sequence, and names provide the original sequence name (if available), ORF, start and end positions, and ORF length.}
 #'
 #' @examples
 #' seq <- "ATGGCCATGGCCCCCGCTTCTTCTTCTTCTTCTTCTTCTTCTTCTTCTTAG"
@@ -875,11 +893,18 @@ justCompl <- function(s){
 
 #' Perform Pairwise Alignment of Two DNA Sequences
 #' 
+#' Global alignment with \code{pwalign::pairwiseAlignment} (the function has
+#' moved there from Biostrings, where it is defunct since 2.77.1).
+#' 
 #' @param s1 A character string representing the first DNA sequence.
 #' @param s2 A character string representing the second DNA sequence.
+#' @param gapOpening Gap opening penalty.
+#' @param gapExtension Gap extension penalty.
+#' @param substitutionMatrix Substitution matrix, or NULL for the default scoring.
 #' 
-#' @return A named character vector with the aligned sequences.
-#' @importFrom Biostrings DNAString pairwiseAlignment
+#' @return A character vector with the two aligned sequences of equal length,
+#' gaps included; named by the names of \code{s1} and \code{s2}.
+#' @importFrom Biostrings DNAString
 #' @export
 pwAln <- function(s1, s2, gapOpening = 5, gapExtension = 2, substitutionMatrix = NULL){
   
@@ -888,15 +913,19 @@ pwAln <- function(s1, s2, gapOpening = 5, gapExtension = 2, substitutionMatrix =
   
   if(length(s1) * length(s2) != 1) stop("Error: Both s1 and s2 must be single-element arrays.")
   
+  if(!requireNamespace("pwalign", quietly = TRUE)) stop("Error: pwAln needs the Bioconductor package 'pwalign'.")
+  
   seq1 <- Biostrings::DNAString(s1)
   seq2 <- Biostrings::DNAString(s2)
   
-  global.align <- Biostrings::pairwiseAlignment(seq1, seq2,
+  global.align <- pwalign::pairwiseAlignment(seq1, seq2,
                                     substitutionMatrix = substitutionMatrix, 
                                     gapOpening = gapOpening, gapExtension = gapExtension, 
                                     type = "global")
-  aligned.seq1 <- as.character(Biostrings::pattern(global.align))
-  aligned.seq2 <- as.character(Biostrings::subject(global.align))
+  # alignedPattern/alignedSubject keep both insertions and deletions, so the two
+  # strings are of the same length; pattern()/subject() drop the insertions
+  aligned.seq1 <- as.character(pwalign::alignedPattern(global.align))
+  aligned.seq2 <- as.character(pwalign::alignedSubject(global.align))
   
   aligned = c(aligned.seq1, aligned.seq2)
   names(aligned) = c(names(s1), names(s2))
@@ -952,6 +981,8 @@ distP.mx <- function(mx) {
 #' This function displays a stylized attention message to alert the user.
 #'
 #' @param ... Arguments to be concatenated into an attention message string.
+#' @param file Optional path to a log file; if not NULL, the message is appended to it.
+#' @param echo Logical. If TRUE (default), print the message to the console.
 #'
 #' @return No return value, called for side effects.
 #' 
@@ -991,6 +1022,8 @@ pokazAttention <- function(..., file = NULL, echo = T) {
 #' This function displays a general stylized message to the user.
 #'
 #' @param ... Arguments to be concatenated into a message string.
+#' @param file Optional path to a log file; if not NULL, the message is appended to it.
+#' @param echo Logical. If TRUE (default), print the message to the console.
 #'
 #' @author Anna A. Igolkina 
 #' @export
@@ -1026,6 +1059,8 @@ pokaz <- function(..., file = NULL, echo = T) {
 #' This function displays a general stylized message to the user.
 #'
 #' @param ... Arguments to be concatenated into a message string.
+#' @param file Optional path to a log file; if not NULL, the message is appended to it.
+#' @param echo Logical. If TRUE (default), print the message to the console.
 #'
 #' @author Anna A. Igolkina 
 #' @export
@@ -1146,6 +1181,14 @@ repeatScore <- function(s, wsize = 11, dup.cutoff = 2){
   code <- match(r, u) - 1L                  # 0-based digit per position
   base <- length(u)
 
+  # A double holds integers exactly only up to 2^53: for longer windows different
+  # keys would merge, so compare the windows themselves
+  if(wsize * log2(base) > 53){
+    substrings <- sort(substring(s, 1:n.wnd, wsize:nchar(s)), method = 'radix')
+    cnt <- rle(substrings)$lengths
+    return(sum(cnt[cnt > dup.cutoff]) / n.wnd)
+  }
+
   # windows x wsize matrix of digits -> weighted sum = per-window key
   idx  <- outer(0:(n.wnd - 1L), 0:(wsize - 1L), "+") + 1L
   keys <- sort(as.vector(matrix(code[idx], nrow = n.wnd) %*% base^(0:(wsize - 1))))
@@ -1259,12 +1302,11 @@ load.library <- function(package) {
 #' @examples
 #' g.bin <- c(0, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0)
 #' findOnes(g.bin)
+#' #   beg end
+#' # 1   2   3
+#' # 2   5   5
+#' # 3   8  10
 #' 
-#'     beg end
-#'   1   2   3
-#'   2   5   5
-#'   3   8  10
-#'   
 #' @author Anna A. Igolkina 
 #' @export
 findOnes <- function(g.bin) {
@@ -1331,7 +1373,7 @@ findRuns <- function(vec) {
 #' @return A numeric vector with zeros replaced by the most recent non-zero value.
 #' @examples
 #' x <- c(0, 3, 0, 0, 10, 0, 6, 0, 0, 2, 0, 1111,1,1,1, -19, 0, 34, 0)
-#' replace_zeros_with_last_nonzero(x)
+#' fillPrev(x)
 #'
 #' @export
 fillPrev <- function(x) {
@@ -1486,6 +1528,8 @@ wndSum <- function(d, wnd.len, echo=T){
 #' have a header and all strings should not be converted to factors.
 #'
 #' @param file The BLAST output file to be read.
+#' @param stringsAsFactors Logical. Should character columns be converted to factors. Default is FALSE.
+#' @param header Logical. Does the file have a header line. Default is FALSE.
 #' @return A data frame containing the contents of the BLAST file if it contains data; otherwise, `NULL`.
 #' 
 #' @author Anna A. Igolkina 
@@ -1639,7 +1683,8 @@ colMin <- function(mx) {
 #' is present in any line. If the word is found, the function returns TRUE. Otherwise, it returns FALSE.
 #' If the word is found, the function exits early.
 #'
-#' @param file.log.loop A character string specifying the path to the log file.
+#' @param file.log A character string specifying the path to the log file.
+#' @param word A word to search for (case-insensitive). Default is "Done".
 #' @return Logical. TRUE if the word "Done" is found, FALSE otherwise.
 #' 
 #' @author Anna A. Igolkina 
@@ -1672,7 +1717,7 @@ checkFile <- function(file.name) {
 }
 
 #' Check if a folder exists
-#' @param file.name File name
+#' @param dir.name Directory name
 #' @export
 checkDir <- function(dir.name) {
   if (!dir.exists(dir.name)) {
@@ -1758,6 +1803,7 @@ parseStrings <- function(strings, n, split = "\\|", numeric = FALSE) {
 }
 
 #' Helper function to validate and preprocess input sequences
+#' @param seq A single string or a character vector of single nucleotides.
 #' @export
 prepareNtSeq <- function(seq) {
   ## --- Convert and validate a sequence ---
