@@ -1,7 +1,12 @@
-#' This file contains functions for visualising synteny between genomes
-#' len.min = 20000  Le length of which gap to consider as to blue the regions
+# This file contains functions for visualising synteny between genomes
+
+#' Synteny blocks of an accession
+#'
+#' Runs continuous both in the pangenome and in the own genome, merged into blocks.
+#' @param v Vector of the accession over the pangenome: signed own positions, 0 for gaps.
+#' @param len.min Maximum gap (in the pangenome and in the own genome) between runs to merge them into one block.
 #' @export
-getBlocks <- function(v, f.split = T, len.min = 10000){
+getBlocks <- function(v, len.min = 10000){
   
   # v <- h5read(file.comb.in, paste0(gr.accs.e, acc))
   # save(list = ls(), file = "tmp_workspace.RData")
@@ -50,8 +55,10 @@ getBlocks <- function(v, f.split = T, len.min = 10000){
 #'
 #' The runs of getBlocks (continuous in the pangenome and in the own genome) are
 #' exactly the rows of the interval table.
+#' @param ivl Interval table of the accession.
+#' @param len.min Maximum gap (in the pangenome and in the own genome) between runs to merge them into one block.
 #' @export
-getBlocks_n <- function(ivl, f.split = T, len.min = 10000){
+getBlocks_n <- function(ivl, len.min = 10000){
   
   if(nrow(ivl) == 0){
     return(data.frame(own.b = numeric(), own.e = numeric(),
@@ -75,6 +82,8 @@ getBlocks_n <- function(ivl, f.split = T, len.min = 10000){
 }
 
 #' Merge runs into blocks (the common part of getBlocks and getBlocks_n)
+#' @param v.b Data frame of runs with columns `beg`, `end`, `len`, `v.beg`, `v.end` (signed own and pangenome positions).
+#' @param len.min Maximum gap (in the pangenome and in the own genome) between runs to merge them into one block.
 getBlocksMerge <- function(v.b, len.min = 10000){
   
   # Ranking by own genome positions
@@ -120,7 +129,8 @@ getBlocksMerge <- function(v.b, len.min = 10000){
   df = abs(df)
   rownames(df) = NULL
   colnames(df) <- c('own.b', 'own.e', 'pan.b', 'pan.e')
-  df$dir = (df$own.b > df$own.e) * 1
+  # From the sign of the own positions: the ends of a one-position block are equal
+  df$dir = (v.b.new$dir < 0) * 1
   
   if(sum(is.na(df)) != 0){
     stop('NA in getBlocks found')
@@ -175,10 +185,14 @@ segmentSplit <- function(df.tmp, n){
 }
 
 
-prepareBlocks <- function(idx.break, file.cen.pos=NULL, file.acc.len=NULL){
+prepareBlocks <- function(idx.break, file.cen.pos=NULL, file.acc.len=NULL, accessions=NULL){
   
   cen.pos.chr = NULL
   if(!is.null(file.cen.pos) & !is.null(file.acc.len)){
+    # Centromeres are placed on one chromosome
+    i.chr = unique(idx.break$chr)
+    if(length(i.chr) != 1) stop('Blocks of one chromosome are expected to place the centromeres')
+    if(is.null(accessions)) accessions = unique(idx.break$acc)
     cen.pos = read.table(file.cen.pos,
                          stringsAsFactors = F, header = 1)
     cen.pos.chr = cen.pos[cen.pos$Chromosome.x == paste0('Chr',i.chr),]
@@ -537,7 +551,10 @@ splitInversionBlocks <- function(df.plot, idx.break, gr.col, n.split = 5) {
 #' @param idx.break Data frame with information on the breakpoints between syntenic blocks.
 #' @param accessions A character vector with the names or identifiers of the accessions to be included in the plot.
 #' @param i.order Optional, an integer vector specifying the order in which accessions will be plotted.
+#' @param file.cen.pos Optional, path to a table with centromere positions; used together with `file.acc.len`.
+#' @param file.acc.len Optional, path to a table with chromosome lengths of accessions; used together with `file.cen.pos`.
 #' @param wnd.size Numeric, window size for splitting synteny blocks for visualization, default is 1000000.
+#' @param echo Logical, print the steps of the function (default is FALSE).
 #' @return A ggplot object showing synteny blocks, their positions, and optionally centromeric regions.
 #' 
 panplotInner <- function(idx.break, accessions=NULL, i.order=NULL, file.cen.pos=NULL, file.acc.len=NULL, 
@@ -560,7 +577,7 @@ panplotInner <- function(idx.break, accessions=NULL, i.order=NULL, file.cen.pos=
     stop('At least two accessions are required to plot synteny blocks between accessions')
   }
   # Change position with respect to centromeric position
-  res = prepareBlocks(idx.break, file.cen.pos, file.acc.len)
+  res = prepareBlocks(idx.break, file.cen.pos, file.acc.len, accessions = accessions)
   idx.break = res[[1]]
   cen.pos.chr = res[[2]]
   

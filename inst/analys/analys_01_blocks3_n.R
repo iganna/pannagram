@@ -102,7 +102,7 @@ if(!file.exists(file.blocks)){
       pokaz('Accession', acc)
       ivl <- h5IvlRead(file.comb.in, acc)
       
-      df.acc <- getBlocks_n(ivl, f.split = FALSE)
+      df.acc <- getBlocks_n(ivl)
       if(nrow(df.acc) == 0) {
         return(NULL) 
       }

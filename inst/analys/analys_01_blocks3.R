@@ -103,7 +103,7 @@ if(!file.exists(file.blocks)){
       
       # save(list = ls(), file = "tmp_workspace_acc.RData")
       
-      df.acc <- getBlocks(v, f.split = FALSE)
+      df.acc <- getBlocks(v)
       if(nrow(df.acc) == 0) {
         return(NULL) 
       }
