@@ -8,6 +8,9 @@
 #' the node, MAFFT may still exit 0 with an EMPTY output. The error has class
 #' 'mafftEmpty', so the tryCatch fallbacks rethrow it instead of swallowing it (checked
 #' inside the error handler: a separate mafftEmpty= handler would be caught by error=).
+#'
+#' @param args A string with the MAFFT options and input file(s).
+#' @param file.out Path to the output alignment file.
 runMafft <- function(args, file.out){
   system(paste('mafft', args, '>', file.out))
   if(file.exists(file.out) && file.size(file.out) > 0) return(invisible(file.out))
@@ -28,8 +31,8 @@ runMafft <- function(args, file.out){
 
 #' Align two long sequences via BLAST anchors + local MAFFT of short gaps.
 #'
-#' Returns a 2-row position matrix pos.mx: pos.mx[1,col] = position in s1 (or 0),
-#' pos.mx[2,col] = position in s2 (or 0). Guarantees every position of s1 and s2 is
+#' Returns a 2-row position matrix pos.mx: `pos.mx[1,col]` = position in s1 (or 0),
+#' `pos.mx[2,col]` = position in s2 (or 0). Guarantees every position of s1 and s2 is
 #' present exactly once and in ascending order (all positions kept, none dropped).
 #'
 #' A single MAFFT is tried first and accepted only if the identity over the co-aligned
@@ -40,6 +43,18 @@ runMafft <- function(args, file.out){
 #' between anchors go to MAFFT under the same test, and a stretch too long for MAFFT is
 #' re-anchored inside, up to max.depth levels. Only a stretch with no anchors at all is
 #' kept SEPARATED, each side in its own columns.
+#'
+#' @param s1 First sequence, a character string.
+#' @param s2 Second sequence, a character string.
+#' @param path.work Working directory for the temporary files, ending with '/'.
+#' @param gap.mafft.max Maximal length of a stretch aligned at once; longer ones are re-anchored.
+#' @param ident.min Minimal identity to accept an aligned stretch.
+#' @param ident.long Minimal identity for stretches longer than \code{len.strict}.
+#' @param len.strict Length above which \code{ident.long} is used.
+#' @param short.skip Stretches shorter than this are accepted without the identity test.
+#' @param max.depth Maximal number of re-anchoring levels.
+#'
+#' @return Two-row matrix of positions in s1 and s2, 0 for a gap.
 alignTwoLong <- function(s1, s2, path.work, gap.mafft.max = 8000,
                          ident.min = 0.7, ident.long = 0.85, len.strict = 3000,
                          short.skip = 20, max.depth = 3){
@@ -201,7 +216,12 @@ alignTwoLong <- function(s1, s2, path.work, gap.mafft.max = 8000,
 #' Fast drop-in for refineAlignment: same clustering + progressive combine, but the
 #' expensive pairwise merge (old: full MAFFT --merge + BLAST synteny + heavy R per
 #' node) is replaced by alignTwoLong() (BLAST anchors + short-gap MAFFT). Output
-#' structure is identical: list(pos, aln) with aln[[last]] the final MSA matrix.
+#' structure is identical: list(pos, aln) with `aln[[last]]` the final MSA matrix.
+#'
+#' @param seqs.clean Named character vector of sequences to align.
+#' @param path.work Working directory for the temporary files, ending with '/'.
+#' @param gap.mafft.max Maximal length of a stretch aligned at once, passed to alignTwoLong().
+#' @param keep.pos Logical. If TRUE, also return the position matrices in pos; otherwise pos is NULL.
 refineAlignment <- function(seqs.clean, path.work, gap.mafft.max = 8000, keep.pos = FALSE){
 
   n.seqs = length(seqs.clean)
@@ -310,6 +330,7 @@ refineAlignment <- function(seqs.clean, path.work, gap.mafft.max = 8000, keep.po
 #' @param seq2 Character vector of the second set of aligned sequences.
 #' @param path.work String representing the working directory path where intermediate files will be stored.
 #' @param n.diff Integer specifying the maximum allowable gap between alignment blocks to be merged. Default is 5.
+#' @param n.flank Integer. Length of the A/T flanks added to both ends of each sequence before MAFFT and removed after. Default is 0 (no flanks).
 #' @return A data frame with the alignment positions and lengths of the identified blocks.
 #' @export
 mafftAdd <- function(seq1, seq2, path.work, n.diff = 5, n.flank = 0){

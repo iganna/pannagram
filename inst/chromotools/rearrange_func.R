@@ -57,6 +57,7 @@ buildSegScore <- function(intervals, chr.len) {
 #' @param i.chr.ref Integer or string, ID of the reference chromosome.
 #' @param i.chr.corresp Vector of identifiers for query chromosomes.
 #' @param min.len Numeric, minimal length (in bases) for a valid region.
+#' @param to.extend Logical, if TRUE (default) split the gaps between regions in half and extend the regions to the chromosome ends.
 # @export
 findBestChromosome <- function(pos,
                        seg.pos,

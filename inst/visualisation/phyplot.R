@@ -16,14 +16,20 @@ phyplot <- function(){
 #' @param x1.lim Horizontal limit for the first tree plot. Default is \code{0.1}.
 #' @param x2.lim Horizontal limit for the second tree plot. Default is \code{0.1}.
 #' @param y.expand A numeric value to control vertical spacing in the plots. Default is \code{0.02}.
+#' @param to.order Logical. Reorder each tree by the other one to reduce crossings. Default is \code{TRUE}.
+#' @param show.lab Logical. Show tip labels. Default is \code{TRUE}.
+#' @param show.algn Logical. Align tip labels. Default is \code{TRUE}.
+#' @param return.parts Logical. Return a list of the three plots (\code{T1}, \code{L1}, \code{T2}) instead of the combined plot. Default is \code{FALSE}.
 #'
 #' @return A combined plot showing both trees and the lines connecting matching tips.
 #' @examples
 #' # Example usage:
-#' tree1 <- ape::rtree(10)
-#' tree2 <- ape::rtree(10)
-#' plot <- tanglplot(tree1, tree2, title1 = "Tree 1", title2 = "Tree 2")
-#' print(plot)
+#' if (requireNamespace("ggtree", quietly = TRUE) && requireNamespace("cowplot", quietly = TRUE)) {
+#'   tree1 <- ape::rtree(10)
+#'   tree2 <- ape::rtree(10)
+#'   plot <- tanglplot(tree1, tree2, title1 = "Tree 1", title2 = "Tree 2")
+#'   print(plot)
+#' }
 #' @export
 
 tanglplot <- function(t1, t2, color_dict=NULL, group_dict=NULL, title1=NULL, title2=NULL,
@@ -70,15 +76,15 @@ tanglplot <- function(t1, t2, color_dict=NULL, group_dict=NULL, title1=NULL, tit
   }
 
   # Generate tanglegram
-  T1 <- ggtree(t1, ladderize = FALSE) +
+  T1 <- ggtree::ggtree(t1, ladderize = FALSE) +
     theme_minimal() +
-    theme_tree2(legend.position = "none", 
+    ggtree::theme_tree2(legend.position = "none", 
                 # plot.margin = unit(c(0, 0, 0, 0), "cm"),
-                plot.margin = margin(ggplot2::theme_get()$plot.margin[1],
+                plot.margin = margin(ggplot2::calc_element("plot.margin", ggplot2::theme_get())[1],
                        unit(0, "pt"),
-                       ggplot2::theme_get()$plot.margin[3],
-                       ggplot2::theme_get()$plot.margin[4])) +
-    geom_tiplab(aes(label = ifelse(show.lab, label, NA)), hjust = 1, 
+                       ggplot2::calc_element("plot.margin", ggplot2::theme_get())[3],
+                       ggplot2::calc_element("plot.margin", ggplot2::theme_get())[4])) +
+    ggtree::geom_tiplab(aes(label = ifelse(show.lab, label, NA)), hjust = 1, 
                 align = show.algn, linetype = "solid", alpha = 0.2) +
     ggtree::geom_text2(aes(label = label,
                            subset = !is.na(as.numeric(label)) & as.numeric(label) >= 75 & as.numeric(label) <= 100),
@@ -87,15 +93,15 @@ tanglplot <- function(t1, t2, color_dict=NULL, group_dict=NULL, title1=NULL, tit
     scale_x_continuous(expand = c(0, 0))
 
 
-  T2 <- ggtree(t2, ladderize=F) +
+  T2 <- ggtree::ggtree(t2, ladderize=F) +
     theme_minimal() +
-    theme_tree2(legend.position = "none", 
+    ggtree::theme_tree2(legend.position = "none", 
                 # plot.margin = unit(c(0, 0, 0, 0), "cm"),
-                plot.margin = margin(ggplot2::theme_get()$plot.margin[1],
+                plot.margin = margin(ggplot2::calc_element("plot.margin", ggplot2::theme_get())[1],
                                      unit(0, "pt"),
-                                     ggplot2::theme_get()$plot.margin[3],
-                                     ggplot2::theme_get()$plot.margin[4])) +
-    geom_tiplab(aes(label = ifelse(show.lab, label, NA)), hjust = 1, 
+                                     ggplot2::calc_element("plot.margin", ggplot2::theme_get())[3],
+                                     ggplot2::calc_element("plot.margin", ggplot2::theme_get())[4])) +
+    ggtree::geom_tiplab(aes(label = ifelse(show.lab, label, NA)), hjust = 1, 
                 align = show.algn, linetype = "solid", alpha = 0.2) +
     ggtree::geom_text2(aes(label=label,
                            subset = !is.na(as.numeric(label)) & as.numeric(label) >=75 & as.numeric(label) <=100),
@@ -154,8 +160,10 @@ tanglplot <- function(t1, t2, color_dict=NULL, group_dict=NULL, title1=NULL, tit
 #' @importFrom ape root
 #' @examples
 #' # Example usage:
+#' \dontrun{
 #' tree <- ape::rtree(10)
 #' optimized_tree <- rootOpt(tree)
+#' }
 rootOpt <- function(tree) {
   n <- length(tree$tip.label)
   mx <- dist.nodes(tree)
@@ -209,9 +217,11 @@ rootOpt <- function(tree) {
 #' @importFrom ape rotate
 #' @examples
 #' # Example usage:
+#' \dontrun{
 #' tree1 <- ape::rtree(10)
 #' tree2 <- ape::rtree(10)
 #' reordered_tree <- reorderTree(tree1, tree2)
+#' }
 reorderTree <- function(t1, t2) {
   n <- length(t1$tip.label)
 

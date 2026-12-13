@@ -9,6 +9,14 @@
 #' @param xlab A string to label the x-axis. Default is NULL (no label).
 #' @param ylab A string to label the y-axis. Default is NULL (no label).
 #' @param fill.lab A string to label the fill legend. Default is NULL (no label).
+#' @param cord.fix Logical, use fixed aspect ratio (square cells). Default is FALSE.
+#' @param add.label Logical, print the (rounded) values in the cells. Default is FALSE.
+#' @param show.legend Logical, show the fill legend. Default is TRUE.
+#' @param make.binary Logical, colour cells only by zero / non-zero value. Default is FALSE.
+#' @param to.norm Min-max normalisation of values: 'none', 'row' or 'col'. Default is 'none'.
+#' @param ynames Logical, show the y-axis labels. Default is TRUE.
+#' @param xnames Logical, show the x-axis labels. Default is TRUE.
+#' @param x.angle Angle of the x-axis labels. Default is 0.
 #'
 #' @return A ggplot object representing the heatmap.
 #' @examples

@@ -32,6 +32,7 @@ ivlEmpty <- function(){
 #' sign-flipped ranks of abs(v)): two intervals adjacent along the pangenome stay
 #' in one block if they have the same strand and their touching ends are
 #' neighbours in the order of the accession coordinate.
+#' @param ivl Interval table.
 #' @export
 ivlBlocks <- function(ivl){
   m <- nrow(ivl)
@@ -49,6 +50,8 @@ ivlBlocks <- function(ivl){
 }
 
 #' Legacy vector -> interval table
+#' @param v Legacy vector: signed accession positions, 0 for gaps.
+#' @param blocks If TRUE, compute block ids by ivlBlocks(), otherwise set them to 0.
 #' @export
 ivlFromVec <- function(v, blocks = TRUE){
   v[is.na(v)] <- 0
@@ -72,6 +75,8 @@ ivlFromVec <- function(v, blocks = TRUE){
 }
 
 #' Interval table -> legacy vector
+#' @param ivl Interval table.
+#' @param len.pan Length of the pangenome (length of the result).
 #' @export
 ivlToVec <- function(ivl, len.pan){
   v <- numeric(len.pan)
@@ -83,10 +88,13 @@ ivlToVec <- function(ivl, len.pan){
   v
 }
 
-#' Expand only a window [from, to] of the pangenome axis
+#' Expand only a window `[from, to]` of the pangenome axis
 #'
 #' The point of the interval format: a region can be materialised without touching
 #' the rest of the alignment. Returns a vector of length (to - from + 1).
+#' @param ivl Interval table.
+#' @param from First pangenome position of the window.
+#' @param to Last pangenome position of the window.
 #' @export
 ivlToVecRange <- function(ivl, from, to){
   n <- to - from + 1L
@@ -111,6 +119,8 @@ ivlToVecRange <- function(ivl, from, to){
 #'
 #' The inverse of ivlPanAt(). Point lookup by binary search: what `v[p]` was in the
 #' legacy vector, without expanding anything.
+#' @param ivl Interval table.
+#' @param p Pangenome positions.
 #' @export
 ivlAccAt <- function(ivl, p){
   res <- numeric(length(p))
@@ -129,6 +139,7 @@ ivlAccAt <- function(ivl, p){
 #'
 #' Mirrors the legacy `/blocks/<acc>` vector, which filled the WHOLE span of each
 #' block in accession coordinates (gaps inside the block included).
+#' @param ivl Interval table.
 #' @export
 ivlBlockSpans <- function(ivl){
   if(nrow(ivl) == 0) return(data.frame(block = integer(0), lo = integer(0), hi = integer(0)))
@@ -144,6 +155,8 @@ ivlBlockSpans <- function(ivl){
 #' Block id at given accession coordinates (0 where not covered)
 #'
 #' Replacement for the legacy `b.acc[abs(x)]` lookup.
+#' @param ivl Interval table.
+#' @param q Accession coordinates.
 #' @export
 ivlBlockAt <- function(ivl, q){
   res <- integer(length(q))
@@ -159,6 +172,8 @@ ivlBlockAt <- function(ivl, q){
 #' Pangenome position of given accession coordinates (0 where not aligned)
 #'
 #' Replacement for the legacy `which(v == pos)` scan.
+#' @param ivl Interval table.
+#' @param q Accession coordinates.
 #' @export
 ivlPanAt <- function(ivl, q){
   res <- integer(length(q))
@@ -180,6 +195,8 @@ ivlPanAt <- function(ivl, q){
 # ---------------------------------------------------------------------------
 
 #' Names of the accessions stored in a file
+#' @param file Path to the HDF5 file.
+#' @param gr.b Group with the accession datasets.
 #' @export
 h5AccNames <- function(file, gr.b = "/accs"){
   g <- rhdf5::h5ls(file)
@@ -187,6 +204,7 @@ h5AccNames <- function(file, gr.b = "/accs"){
 }
 
 #' Length of the pangenome stored in a file
+#' @param file Path to the HDF5 file.
 #' @export
 h5PanLen <- function(file){
   g <- rhdf5::h5ls(file, recursive = FALSE)
@@ -194,6 +212,12 @@ h5PanLen <- function(file){
   as.numeric(rhdf5::h5read(file, "len"))[1]
 }
 
+#' Store the Length of the Pangenome in a File
+#'
+#' @param file Path to the HDF5 file.
+#' @param len.pan Length of the pangenome.
+#'
+#' @return Nothing; writes '/len' into the file.
 #' @export
 h5PanLenSet <- function(file, len.pan){
   suppressMessages({
@@ -208,6 +232,11 @@ h5PanLenSet <- function(file, len.pan){
 #' attribute `len.pan`. In the legacy format that length was carried by the dataset
 #' dimension; keeping it per dataset (and not only in the file-level /len) is what
 #' makes resume and the two-stage rewrites of comb_03 behave exactly as before.
+#' @param file Path to the HDF5 file.
+#' @param acc Accession name.
+#' @param ivl Interval table.
+#' @param len.pan Length of the pangenome axis, stored as the attribute `len.pan`.
+#' @param gr Group prefix of the dataset.
 #' @export
 h5IvlWrite <- function(file, acc, ivl, len.pan, gr = "accs/"){
   m <- as.matrix(ivl[, ivl.cols, drop = FALSE])
@@ -229,6 +258,9 @@ h5IvlWrite <- function(file, acc, ivl, len.pan, gr = "accs/"){
 }
 
 #' Read an interval table for one accession
+#' @param file Path to the HDF5 file.
+#' @param acc Accession name.
+#' @param gr Group prefix of the dataset.
 #' @export
 h5IvlRead <- function(file, acc, gr = "accs/"){
   m <- rhdf5::h5read(file, paste0(gr, acc))
@@ -238,7 +270,29 @@ h5IvlRead <- function(file, acc, gr = "accs/"){
   ivl[ivl$len > 0, , drop = FALSE]
 }
 
+#' Interval table of an accession from a file of either format
+#'
+#' The interval format (an n x 5 table, pannagram_n) is read as is; the vector
+#' format (signed own positions over the pangenome, 0 or NA for gaps, pannagram)
+#' is converted with ivlFromVec(). Blocks are not defined for the vector format
+#' (\code{block} is 0).
+#' @param file Path to the HDF5 file.
+#' @param acc Accession name.
+#' @param gr Group prefix of the dataset.
+#' @return Interval table: pan.beg, acc.beg, len, delta, block.
+#' @export
+h5IvlReadAny <- function(file, acc, gr = "accs/"){
+  m <- rhdf5::h5read(file, paste0(gr, acc))
+  if(length(dim(m)) == 2) return(h5IvlRead(file, acc, gr = gr))
+  v <- as.vector(m)
+  v[is.na(v)] <- 0
+  ivlFromVec(v, blocks = FALSE)
+}
+
 #' Length of the pangenome axis of one accession dataset
+#' @param file Path to the HDF5 file.
+#' @param acc Accession name.
+#' @param gr Group prefix of the dataset.
 #' @export
 h5AccLen <- function(file, acc, gr = "accs/"){
   a <- rhdf5::h5readAttributes(file, paste0(gr, acc))
@@ -247,12 +301,21 @@ h5AccLen <- function(file, acc, gr = "accs/"){
 }
 
 #' Write a legacy vector, storing it as an interval table
+#' @param file Path to the HDF5 file.
+#' @param acc Accession name.
+#' @param v Legacy vector.
+#' @param gr Group prefix of the dataset.
+#' @param blocks Passed to ivlFromVec().
 #' @export
 h5VecWrite <- function(file, acc, v, gr = "accs/", blocks = TRUE){
   h5IvlWrite(file, acc, ivlFromVec(v, blocks = blocks), length(v), gr = gr)
 }
 
 #' Read an interval table and expand it into a legacy vector
+#' @param file Path to the HDF5 file.
+#' @param acc Accession name.
+#' @param len.pan Length of the result; if NULL, taken from h5AccLen().
+#' @param gr Group prefix of the dataset.
 #' @export
 h5VecRead <- function(file, acc, len.pan = NULL, gr = "accs/"){
   if(is.null(len.pan)) len.pan <- h5AccLen(file, acc, gr = gr)
@@ -260,6 +323,9 @@ h5VecRead <- function(file, acc, len.pan = NULL, gr = "accs/"){
 }
 
 #' Number of intervals of an accession without reading the payload
+#' @param file Path to the HDF5 file.
+#' @param acc Accession name.
+#' @param gr.b Group with the accession datasets.
 #' @export
 h5IvlNrow <- function(file, acc, gr.b = "/accs"){
   g <- rhdf5::h5ls(file)
@@ -286,12 +352,14 @@ h5IvlNrow <- function(file, acc, gr.b = "/accs"){
 # ============================================================================
 
 #' Legacy value at the first position of every interval
+#' @param ivl Interval table.
 #' @export
 ivlVBeg <- function(ivl){
   return(as.numeric(ivl$delta) * as.numeric(ivl$acc.beg))
 }
 
 #' Last pangenome position of every interval
+#' @param ivl Interval table.
 #' @export
 ivlPanEnd <- function(ivl){
   return(as.numeric(ivl$pan.beg) + as.numeric(ivl$len) - 1)
@@ -307,6 +375,10 @@ piecesEmpty <- function(){
 #' Pieces should not overlap on the pangenome axis. Neighbouring pieces are merged
 #' when they are continuous both in the pangenome and in the legacy value, so the
 #' result is identical to ivlFromVec(<the expanded vector>).
+#' @param pan.beg First pangenome positions of the pieces.
+#' @param len Lengths of the pieces; pieces with len <= 0 are dropped.
+#' @param v.beg Legacy values at the first positions of the pieces.
+#' @param blocks If TRUE, compute block ids by ivlBlocks(), otherwise set them to 0.
 #' @export
 ivlFromPieces <- function(pan.beg, len, v.beg, blocks = TRUE){
   pan.beg = as.numeric(pan.beg)
@@ -362,6 +434,9 @@ ivlFromPieces <- function(pan.beg, len, v.beg, blocks = TRUE){
 #'
 #' For data which is per position by nature (a row of an MSA, an inserted run).
 #' Zero values are dropped.
+#' @param pos Pangenome positions.
+#' @param v Legacy values at these positions.
+#' @param blocks Passed to ivlFromPieces().
 #' @export
 ivlFromPairs <- function(pos, v, blocks = TRUE){
   idx.keep = v != 0
@@ -370,6 +445,8 @@ ivlFromPairs <- function(pos, v, blocks = TRUE){
 }
 
 #' Interval table from pieces given as a data.frame
+#' @param pieces Pieces, data.frame(pan.beg, len, v.beg).
+#' @param blocks Passed to ivlFromPieces().
 #' @export
 ivlFromPiecesDf <- function(pieces, blocks = TRUE){
   ivl = ivlFromPieces(pieces$pan.beg, pieces$len, pieces$v.beg, blocks = blocks)
@@ -377,6 +454,8 @@ ivlFromPiecesDf <- function(pieces, blocks = TRUE){
 }
 
 #' Merge an interval table again (after rbind of tables) and recompute blocks
+#' @param ivl Interval table.
+#' @param blocks Passed to ivlFromPieces().
 #' @export
 ivlNormalize <- function(ivl, blocks = TRUE){
   ivl = ivlFromPieces(ivl$pan.beg, ivl$len, ivlVBeg(ivl), blocks = blocks)
@@ -384,6 +463,7 @@ ivlNormalize <- function(ivl, blocks = TRUE){
 }
 
 #' Pieces of an interval table
+#' @param ivl Interval table.
 #' @export
 ivlToPieces <- function(ivl){
   return(data.frame(pan.beg = as.numeric(ivl$pan.beg),
@@ -394,6 +474,8 @@ ivlToPieces <- function(ivl){
 # ---- Ranges ----
 
 #' Merge ranges: sorted, without overlaps, adjacent ranges are glued
+#' @param beg Begins of the ranges.
+#' @param end Ends of the ranges; ranges with end < beg are dropped.
 #' @export
 rangesMerge <- function(beg, end){
   beg = as.numeric(beg)
@@ -413,7 +495,11 @@ rangesMerge <- function(beg, end){
   return(data.frame(beg = beg[idx.new], end = end[idx.last]))
 }
 
-#' Complement of ranges inside [pos.from, pos.to]
+#' Complement of ranges inside `[pos.from, pos.to]`
+#' @param beg Begins of the ranges.
+#' @param end Ends of the ranges.
+#' @param pos.from First position of the window.
+#' @param pos.to Last position of the window.
 #' @export
 rangesComplement <- function(beg, end, pos.from, pos.to){
   r = rangesMerge(pmax(beg, pos.from), pmin(end, pos.to))
@@ -426,6 +512,8 @@ rangesComplement <- function(beg, end, pos.from, pos.to){
 }
 
 #' Remove ranges r.cut from ranges r
+#' @param r Ranges, data.frame(beg, end).
+#' @param r.cut Ranges to remove, data.frame(beg, end).
 #' @export
 rangesCut <- function(r, r.cut){
   if((nrow(r) == 0) | (nrow(r.cut) == 0)) return(r)
@@ -436,12 +524,15 @@ rangesCut <- function(r, r.cut){
 }
 
 #' Total length of ranges
+#' @param r Ranges, data.frame(beg, end).
 #' @export
 rangesLen <- function(r){
   return(sum(r$end - r$beg + 1))
 }
 
 #' New coordinates after keeping only the ranges (0 if outside)
+#' @param pos Positions.
+#' @param r Ranges to keep, data.frame(beg, end).
 #' @export
 rangesCompressPos <- function(pos, r){
   r = rangesMerge(r$beg, r$end)
@@ -457,6 +548,7 @@ rangesCompressPos <- function(pos, r){
 }
 
 #' Pangenome coverage of an interval table, as ranges
+#' @param ivl Interval table.
 #' @export
 ivlCoverage <- function(ivl){
   return(rangesMerge(ivl$pan.beg, ivlPanEnd(ivl)))
@@ -465,7 +557,11 @@ ivlCoverage <- function(ivl){
 #' Overlaps between query ranges and target ranges
 #'
 #' Target ranges should be sorted and without overlaps; queries can be any.
-#' Returns indexes of overlapping pairs and the overlap [beg, end].
+#' Returns indexes of overlapping pairs and the overlap `[beg, end]`.
+#' @param q.beg Begins of the query ranges.
+#' @param q.end Ends of the query ranges.
+#' @param t.beg Begins of the target ranges.
+#' @param t.end Ends of the target ranges.
 #' @export
 rangesOverlap <- function(q.beg, q.end, t.beg, t.end){
   if((length(q.beg) == 0) | (length(t.beg) == 0)){
@@ -487,6 +583,8 @@ rangesOverlap <- function(q.beg, q.end, t.beg, t.end){
 # ---- Operations on the pangenome axis ----
 
 #' Pieces of an interval table inside ranges, with the index of the range (i.r)
+#' @param ivl Interval table.
+#' @param r Ranges on the pangenome axis, data.frame(beg, end).
 #' @export
 ivlRestrict <- function(ivl, r){
   if((nrow(ivl) == 0) | (nrow(r) == 0)){
@@ -503,6 +601,9 @@ ivlRestrict <- function(ivl, r){
 }
 
 #' Keep positions inside ranges, coordinates are not changed
+#' @param ivl Interval table.
+#' @param r Ranges to keep, data.frame(beg, end).
+#' @param blocks Passed to ivlFromPieces().
 #' @export
 ivlKeep <- function(ivl, r, blocks = TRUE){
   r = rangesMerge(r$beg, r$end)
@@ -510,7 +611,10 @@ ivlKeep <- function(ivl, r, blocks = TRUE){
   return(ivlFromPiecesDf(pieces, blocks = blocks))
 }
 
-#' Remove positions inside ranges, coordinates are not changed (v[idx] = 0)
+#' Remove positions inside ranges, coordinates are not changed (`v[idx] = 0`)
+#' @param ivl Interval table.
+#' @param r Ranges to remove, data.frame(beg, end).
+#' @param blocks Passed to ivlFromPieces().
 #' @export
 ivlCut <- function(ivl, r, blocks = TRUE){
   if((nrow(ivl) == 0) | (nrow(r) == 0)) return(ivl)
@@ -519,9 +623,12 @@ ivlCut <- function(ivl, r, blocks = TRUE){
   return(ivlFromPiecesDf(pieces, blocks = blocks))
 }
 
-#' Keep positions inside ranges and renumber the axis (v[idx.mask])
+#' Keep positions inside ranges and renumber the axis (`v[idx.mask]`)
 #'
 #' The length of the new axis is rangesLen(r).
+#' @param ivl Interval table.
+#' @param r Ranges to keep, data.frame(beg, end).
+#' @param blocks Passed to ivlFromPieces().
 #' @export
 ivlCompress <- function(ivl, r, blocks = TRUE){
   r = rangesMerge(r$beg, r$end)
@@ -534,10 +641,12 @@ ivlCompress <- function(ivl, r, blocks = TRUE){
   return(ivlFromPiecesDf(pieces, blocks = blocks))
 }
 
-#' Shifts of the axis: from position pos[i] on, everything moves by len.add[i] more
+#' Shifts of the axis: from position `pos[i]` on, everything moves by `len.add[i]` more
 #'
 #' The legacy code makes it as `x[pos] = len.add; cumsum(x)`, so for a repeated
 #' position the LAST value wins; this is kept.
+#' @param pos Positions where the shifts start.
+#' @param len.add Shift added from every position on.
 #' @export
 getShift <- function(pos, len.add){
   idx.last = !duplicated(pos, fromLast = TRUE)
@@ -551,12 +660,17 @@ getShift <- function(pos, len.add){
 }
 
 #' New coordinates of positions after the shift
+#' @param pos Positions.
+#' @param shift Shift, as returned by getShift().
 #' @export
 shiftPos <- function(pos, shift){
   return(pos + shift$len.cum[findInterval(pos, shift$pos) + 1])
 }
 
 #' Move intervals by the shift, splitting them where the shift changes
+#' @param ivl Interval table.
+#' @param shift Shift, as returned by getShift().
+#' @param blocks Passed to ivlFromPieces().
 #' @export
 ivlShift <- function(ivl, shift, blocks = TRUE){
   if(nrow(ivl) == 0) return(ivl)
@@ -573,11 +687,15 @@ ivlShift <- function(ivl, shift, blocks = TRUE){
   return(ivlFromPiecesDf(pieces, blocks = blocks))
 }
 
-#' Set values in positions (v[pos] = v.new)
+#' Set values in positions (`v[pos] = v.new`)
 #'
 #' `pos` and `v.new` can be several assignments put together in their order: for a
 #' repeated position the last one wins, as in sequential assignments.
 #' A zero value removes the position.
+#' @param ivl Interval table.
+#' @param pos Pangenome positions.
+#' @param v.new New values; 0 removes the position.
+#' @param blocks Passed to ivlFromPieces().
 #' @export
 ivlSet <- function(ivl, pos, v.new, blocks = TRUE){
   if(length(pos) == 0) return(ivl)
@@ -611,9 +729,13 @@ ivlSet <- function(ivl, pos, v.new, blocks = TRUE){
   return(ivl)
 }
 
-#' Replace ranges by new pieces: v[ranges] = 0, then the pieces are put inside
+#' Replace ranges by new pieces: `v[ranges] = 0`, then the pieces are put inside
 #'
 #' Ranges should not overlap and pieces should lie inside them.
+#' @param ivl Interval table.
+#' @param r Ranges to clean, data.frame(beg, end).
+#' @param pieces New pieces, data.frame(pan.beg, len, v.beg).
+#' @param blocks Passed to ivlFromPieces().
 #' @export
 ivlReplace <- function(ivl, r, pieces, blocks = TRUE){
   ivl = ivlCut(ivl, r, blocks = FALSE)
@@ -626,6 +748,8 @@ ivlReplace <- function(ivl, r, pieces, blocks = TRUE){
 #' Pieces from (position, value) pairs given in increasing positions
 #'
 #' Runs of +1 in the position and +1 in the value become one piece; zeros are dropped.
+#' @param pos Positions, increasing.
+#' @param v Values at these positions.
 #' @export
 piecesFromPairs <- function(pos, v){
   n = length(pos)
@@ -643,6 +767,7 @@ piecesFromPairs <- function(pos, v){
 # ---- Accession axis ----
 
 #' Accession coordinates (|value|) spanned by every interval
+#' @param ivl Interval table.
 #' @export
 ivlAccRange <- function(ivl){
   v.beg = ivlVBeg(ivl)
@@ -656,6 +781,8 @@ ivlAccRange <- function(ivl){
 #' signed = TRUE:  duplicates of the signed value, as duplicated(v)
 #' signed = FALSE: duplicates of |value|, as duplicated(abs(v))
 #' Returns data.frame(dir, beg, end); dir is the sign of the group (1 if unsigned).
+#' @param ivl Interval table.
+#' @param signed If TRUE, duplicates of the signed value, otherwise of |value|.
 #' @export
 ivlDupRanges <- function(ivl, signed = TRUE){
   dup = data.frame(dir = numeric(0), beg = numeric(0), end = numeric(0))
@@ -693,6 +820,8 @@ ivlDupRanges <- function(ivl, signed = TRUE){
 }
 
 #' TRUE if some value occurs twice (anyDuplicated over non-zero values)
+#' @param ivl Interval table.
+#' @param signed Passed to ivlDupRanges().
 #' @export
 ivlHasDup <- function(ivl, signed = TRUE){
   return(nrow(ivlDupRanges(ivl, signed = signed)) > 0)
@@ -701,6 +830,9 @@ ivlHasDup <- function(ivl, signed = TRUE){
 #' Remove all positions whose value is duplicated
 #'
 #' The legacy `v[v %in% dup.values] = 0`: every copy of a duplicated value is removed.
+#' @param ivl Interval table.
+#' @param signed Passed to ivlDupRanges().
+#' @param blocks Passed to ivlFromPieces().
 #' @export
 ivlRemoveDup <- function(ivl, signed = TRUE, blocks = TRUE){
   dup = ivlDupRanges(ivl, signed = signed)
@@ -735,7 +867,9 @@ ivlRemoveDup <- function(ivl, signed = TRUE, blocks = TRUE){
 
 # ---- Lookups ----
 
-#' The last non-zero value at or before the position (fillPrev(v)[pos]), 0 if none
+#' The last non-zero value at or before the position (`fillPrev(v)[pos]`), 0 if none
+#' @param ivl Interval table.
+#' @param pos Pangenome positions.
 #' @export
 ivlPrevAt <- function(ivl, pos){
   v = rep(0, length(pos))
@@ -751,7 +885,9 @@ ivlPrevAt <- function(ivl, pos){
   return(v)
 }
 
-#' The first non-zero value at or after the position (fillNext(v)[pos]), 0 if none
+#' The first non-zero value at or after the position (`fillNext(v)[pos]`), 0 if none
+#' @param ivl Interval table.
+#' @param pos Pangenome positions.
 #' @export
 ivlNextAt <- function(ivl, pos){
   v = rep(0, length(pos))
@@ -767,8 +903,12 @@ ivlNextAt <- function(ivl, pos){
   return(v)
 }
 
-#' Paint spans [beg, end] in the order of `id` (a larger id overwrites a smaller one)
+#' Paint spans `[beg, end]` in the order of `id` (a larger id overwrites a smaller one)
 #' and read the painted id at positions (0 if nothing was painted there)
+#' @param span.beg Begins of the spans.
+#' @param span.end Ends of the spans.
+#' @param id Id of every span.
+#' @param pos Positions to read.
 #' @export
 spansAtLast <- function(span.beg, span.end, id, pos){
   res = rep(0, length(pos))
@@ -797,6 +937,8 @@ spansAtLast <- function(span.beg, span.end, id, pos){
 #' The legacy code fills the span of every block over the accession axis in the
 #' order of blocks along the pangenome, a later block overwrites an earlier one.
 #' So the answer is the largest block id whose span covers the position (0 if none).
+#' @param ivl Interval table.
+#' @param pos Accession coordinates.
 #' @export
 ivlBlockAtLast <- function(ivl, pos){
   if((nrow(ivl) == 0) | (length(pos) == 0)) return(rep(0, length(pos)))
@@ -812,9 +954,10 @@ ivlBlockAtLast <- function(ivl, pos){
 #' Breaks of one accession: jumps between neighbouring intervals within one block
 #'
 #' Interval version of the legacy code:
-#'   v = v[v != 0]; i.br.acc = which(abs(diff(v)) != 1); same block on both sides.
+#'   `v = v[v != 0]; i.br.acc = which(abs(diff(v)) != 1)`; same block on both sides.
 #' Inside an interval the value grows by 1, so jumps can be only between intervals.
 #' Columns and their types are as in the legacy data.frame.
+#' @param ivl Interval table.
 #' @export
 ivlBreaks <- function(ivl){
   df = data.frame(val.beg = numeric(0), val.end = numeric(0),
@@ -840,6 +983,9 @@ ivlBreaks <- function(ivl){
 #'
 #' Ranges can overlap (then the positions are counted as many times as covered).
 #' The same as rank() over the expanded values, at the values `val`.
+#' @param r.beg Begins of the ranges.
+#' @param r.end Ends of the ranges.
+#' @param val Values to rank.
 #' @export
 rangesRank <- function(r.beg, r.end, val){
   r.beg = sort(r.beg)
@@ -861,7 +1007,9 @@ rangesRank <- function(r.beg, r.end, val){
 
 #' Rank of |values| among all non-zero positions, ties averaged
 #'
-#' The same as rank(abs(v[v != 0])) at these values, without expanding anything.
+#' The same as `rank(abs(v[v != 0]))` at these values, without expanding anything.
+#' @param ivl Interval table.
+#' @param val Values; their absolute values are ranked.
 #' @export
 ivlRank <- function(ivl, val){
   acc.r = ivlAccRange(ivl)
@@ -872,9 +1020,14 @@ ivlRank <- function(ivl, val){
 
 #' Values of a table taken through a linear map
 #'
-#' Positions a of segments [a.beg, a.beg + len - 1] go to the positions of the
+#' Positions a of segments `[a.beg, a.beg + len - 1]` go to the positions of the
 #' table q = q.beg + dir * (a - a.beg). Returns pieces over the a-axis with values
 #' dir * v(q); they grow by +1 along a for both directions. i.s - index of the segment.
+#' @param ivl Interval table on the q-axis.
+#' @param a.beg First a-positions of the segments.
+#' @param len Lengths of the segments.
+#' @param q.beg q-positions corresponding to `a.beg`.
+#' @param dir Direction of every segment, +1 or -1.
 #' @export
 ivlPull <- function(ivl, a.beg, len, q.beg, dir){
   if((nrow(ivl) == 0) | (length(a.beg) == 0)) return(piecesEmpty())
@@ -900,6 +1053,8 @@ ivlPull <- function(ivl, a.beg, len, q.beg, dir){
 }
 
 #' Positions where two sets of pieces have the same value; pieces of p1 are returned
+#' @param p1 Pieces, data.frame(pan.beg, len, v.beg).
+#' @param p2 Pieces to compare with.
 #' @export
 piecesEqual <- function(p1, p2){
   if((nrow(p1) == 0) | (nrow(p2) == 0)) return(piecesEmpty())
@@ -923,6 +1078,8 @@ piecesEqual <- function(p1, p2){
 #' Add +1 in ranges to a counter data.frame(beg, end, cnt)
 #'
 #' Interval version of `idx.trust[idx] = idx.trust[idx] + 1`.
+#' @param cnt Counter, data.frame(beg, end, cnt).
+#' @param r Ranges, data.frame(beg, end).
 #' @export
 cntAddRanges <- function(cnt, r){
   pos = c(cnt$beg, cnt$end + 1, r$beg, r$end + 1)
@@ -948,7 +1105,11 @@ cntAddRanges <- function(cnt, r){
   return(cnt)
 }
 
-#' Write a counter as an [n x 3] table: beg | end | cnt
+#' Write a counter as an `[n x 3]` table: beg | end | cnt
+#' @param file Path to the HDF5 file.
+#' @param s.name Name of the dataset.
+#' @param cnt Counter, data.frame(beg, end, cnt).
+#' @param len.pan Length of the pangenome axis, stored as the attribute `len.pan`.
 #' @export
 h5CntWrite <- function(file, s.name, cnt, len.pan){
   m = cbind(cnt$beg, cnt$end, cnt$cnt)
@@ -967,6 +1128,8 @@ h5CntWrite <- function(file, s.name, cnt, len.pan){
 }
 
 #' Read a counter
+#' @param file Path to the HDF5 file.
+#' @param s.name Name of the dataset.
 #' @export
 h5CntRead <- function(file, s.name){
   m = rhdf5::h5read(file, s.name)
@@ -975,8 +1138,9 @@ h5CntRead <- function(file, s.name){
 }
 
 #' Paint pieces one over another: where pieces overlap, the one with the larger
-#' `ord` wins (as sequential assignments v[pos] = ... in the order of `ord`).
+#' `ord` wins (as sequential assignments `v[pos] = ...` in the order of `ord`).
 #' A piece with v.beg == 0 is an eraser: it sets zeros over its whole length.
+#' @param pieces Pieces, data.frame(pan.beg, len, v.beg, ord).
 #' @export
 piecesPaint <- function(pieces){
   n = nrow(pieces)
@@ -1015,6 +1179,7 @@ piecesPaint <- function(pieces){
 #'
 #' Every row of `x` (an HSP with aligned strings V8 / V9) gives pieces where both
 #' strings have letters; a later row overwrites an earlier one, as in the legacy loop.
+#' @param x HSP table with aligned strings V8 / V9, coordinates V2, V4, V5 and the column dir.
 #' @export
 getCorresp2BaseIvl <- function(x){
   if(nrow(x) == 0) return(ivlEmpty())
@@ -1032,6 +1197,7 @@ getCorresp2BaseIvl <- function(x){
 # ---- Sequences of pieces ----
 
 #' Reverse complement of a whole chromosome (one string)
+#' @param genome Chromosome as one string.
 #' @export
 genomeRc <- function(genome){
   genome.rc = chartr('ACGTRYSWKMBDHVN', 'TGCAYRSWMKVHDBN', 
@@ -1044,6 +1210,7 @@ genomeRc <- function(genome){
 #' A piece with v.beg > 0 is the substring of `genome` from v.beg; a piece with
 #' v.beg < 0 runs v.beg, v.beg+1, ... (positions |v.beg|, |v.beg|-1, ...), which is
 #' the substring of the reverse-complement genome. 
+#' @param pieces Pieces, data.frame(pan.beg, len, v.beg).
 #' @param genome Chromosome as one string (upper case).
 #' @param genome.rc genomeRc(genome).
 #' @export

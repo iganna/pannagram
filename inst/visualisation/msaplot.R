@@ -6,10 +6,14 @@
 #'
 #' @param aln A matrix or vector representing the sequences to be plotted. Each row corresponds to 
 #' a sequence, and each column corresponds to a position in the alignment.
-#' @param msa.cols A named vector of colors to be used for each nucleotide or amino acid. If `NULL`, 
-#' a default color scheme will be used based on the sequence type (`nt` or `aa`).
 #' @param seq.type A character string indicating the type of sequences provided: either `'nt'` 
 #' for nucleotide sequences or `'aa'` for amino acid sequences. Default is `'nt'`.
+#' @param msa.cols A named vector of colors to be used for each nucleotide or amino acid. If `NULL`, 
+#' a default color scheme will be used based on the sequence type (`nt` or `aa`).
+#' @param show.legend Logical, show the legend of colors at the bottom. Default is FALSE.
+#' @param show.letters Logical, print the letters of the alignment in the cells. Default is FALSE.
+#' @param letter.color Color of the letters. Default is `"black"`.
+#' @param letter.size Size of the letters. Default is 3.
 #'
 #' @return A ggplot object representing the MSA plot.
 #' 
@@ -143,6 +147,10 @@ msaplot <- function(aln, seq.type='nt', msa.cols = NULL,
 #' @param i.ref An integer indicating the index of the reference sequence within `aln`. 
 #' The default is 0, which means that the consensus sequence is used as the reference; 
 #' gaps do not participate in the consensus.
+#' @param show.legend Logical, show the legend of colors at the bottom. Default is FALSE.
+#' @param show.letters Logical, print the letters of the alignment in the cells. Default is FALSE.
+#' @param letter.color Color of the letters. Default is `'black'`.
+#' @param letter.size Size of the letters. Default is 3.
 #'
 #' @return A ggplot object representing the MSA plot, with differences, similarities, and gaps highlighted 
 #' in different colors.

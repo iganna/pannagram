@@ -13,6 +13,9 @@
 #' @param acc Accession identifier whose coordinates will
 #'   be plotted on the y-axis.
 #' @param i.chr Chromosome index.
+#' @param aln.type Prefix of the alignment files (default is 'pan'); set to 'ref' when `ref.acc` is given.
+#' @param ref.acc Reference accession used as a suffix of the alignment file name (default is '', no suffix).
+#' @param size Size of the points.
 #'
 #' @import ggplot2
 #' @export

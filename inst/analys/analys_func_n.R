@@ -14,27 +14,28 @@
 #' It processes data for a specified number of chromosomes and modifies annotations according to
 #' the mappings in the MSA.
 #'
-#' @param path.cons String path to MSA files.
 #' @param acc1 String representing the first accession (which has the annotation).
 #' @param acc2 String representing the second accession (which annotation you want to produce).
 #' @param gff1 DataFrame of GFF annotations of the first accession to be converted.
-#' @param n.chr Number of chromosomes to process (default is 5).
-#' @param exact.match Logical flag determining the use of exact position matching (default is TRUE).
-#' @param max.chr.len Maximum chromosome length (default is 35 * 10^6).
-#' @param gr.accs.e Path to access data in the HDF5 file (default is "accs/").
-#' @param echo Logical flag for messages during execution (default is TRUE).
-#' @param ref.acc String identifier for the accession, which was used to sort the MSA position order.
+#' @param path.proj String path to the Pannagram project folder (MSA files are taken from features/alignments/).
 #' @param aln.type String specifying the prefix or type of alignment data being used; this might include prefixes such as 'pan' for generic MSA or 'comb_' for combined reference-based alignments.
-#' @param pangenome.name String specifying a name to represent the pangenomic coordinate system if one of the accessions is named 'pangen', enabling transfers with pangenome coordinates.
+#' @param ref.acc String identifier for the accession, which was used to sort the MSA position order.
+#' @param exact.match Logical flag determining the use of exact position matching (default is TRUE).
 #' @param s.chr String used to split the chromosomal name and extract the chromosome number, following a specific pattern such as '*_ChrX' where 'X' denotes a chromosome number.
+#' @param echo Logical flag for messages during execution (default is FALSE).
+#' @param pangenome.name String specifying a name to represent the pangenomic coordinate system if one of the accessions is named 'pangen', enabling transfers with pangenome coordinates.
+#' @param remain Logical; if TRUE, return all columns of \code{gff1}, otherwise only the first nine GFF columns (default is FALSE).
+#' @param ... For Pannagram v1.1 output, \code{path.cons} (or \code{path.msa}) with the path to MSA files instead of \code{path.proj}.
 #' 
-#' @return A list with three elements: gff2.loosing (lost annotations),
-#' gff2.remain (remaining annotations), idx.remain (indexes of remaining annotations).
+#' @return Data frame of the annotations converted to \code{acc2}, in GFF format.
+#' Annotations which can not be transferred (they fall into a gap or across the
+#' border of a synteny block) are dropped. Columns are as in \code{gff1} when
+#' \code{remain} is TRUE, otherwise the first nine GFF columns.
 #' 
 #' @examples
-#' library(rhdf5)
-#' # Example of function usage:
-#' gff_data <- gffgff("path/to/consensus/", "acc1", "acc2", gff1)
+#' \dontrun{
+#' gff_data <- gff2gff_n("acc1", "acc2", gff1, path.proj = "path/to/project/")
+#' }
 #' 
 #' @export
 gff2gff_n <- function(acc1, acc2, # if one of the accessions is called 'pangen', then transfer is with pangenome coordinate
@@ -251,15 +252,13 @@ gff2gff_n <- function(acc1, acc2, # if one of the accessions is called 'pangen',
 #' from one genomic accession to another. It processes annotations and modifies them based
 #' on the MSA mappings.
 #'
-#' @param path.cons String specifying the path to the directory containing MSA files.
-#' @param acc1 String identifier for the first accession, which contains the original annotations.
-#' @param acc2 String identifier for the second accession, to which annotations are being transferred.
 #' @param bed1 DataFrame containing the BED annotations of the first accession.
 #' @param ... Additional parameters passed to the gff2gff_n function, such as:
+#'   - acc1: String identifier for the first accession, which contains the original annotations.
+#'   - acc2: String identifier for the second accession, to which annotations are being transferred.
+#'   - path.proj: String specifying the path to the Pannagram project folder.
 #'   - ref.acc: String identifier for the accession used in to sort the positions in MSA.
-#'   - n.chr: Integer specifying the number of chromosomes to process.
 #'   - exact.match: Logical flag indicating whether exact position matching should be used.
-#'   - gr.accs.e: String specifying the path within the HDF5 file to access data.
 #'   - aln.type: String specifying the prefix of alignment files being used.
 #'   - echo: Logical flag to enable or disable messages during the function's execution.
 #'   - pangenome.name: String specifying a name to represent the pangenomic coordinate system.
@@ -268,9 +267,10 @@ gff2gff_n <- function(acc1, acc2, # if one of the accessions is called 'pangen',
 #' @return A DataFrame in BED format containing the converted annotations.
 #'
 #' @examples
-#' library(rhdf5) # hypothetical example, adjust according to actual usage
+#' \dontrun{
 #' bed_data <- read.table("path/to/data.bed", header = TRUE, sep = "\t")
-#' converted_bed <- bed2bed_n("path/to/consensus/", "acc1", "acc2", bed_data)
+#' converted_bed <- bed2bed_n(bed_data, acc1 = "acc1", acc2 = "acc2", path.proj = "path/to/project/")
+#' }
 #'
 #' @export
 bed2bed_n <- function(bed1, 
@@ -304,6 +304,14 @@ bed2bed_n <- function(bed1,
 }
 
 
+#' Convert Positions between Accessions
+#'
+#' Wrapper over \code{gff2gff_n} for single positions.
+#'
+#' @param pos1 Data frame with three columns: chromosome, position and information.
+#' @param ... Other arguments passed to \code{gff2gff_n}.
+#'
+#' @return Data frame of the same format with the converted positions.
 #' @export
 pos2pos_n <- function(pos1, 
                     ... # Use '...' to capture all other arguments
@@ -467,6 +475,10 @@ getMxFragment_n <- function(path.cons,
 #' signed ranks are the blocks; blocks are ordered by |first value| and painted over
 #' the acc2 axis, a later block overwrites. Returns the painted number at positions,
 #' NA past the largest value (as indexing past the legacy vector).
+#'
+#' @param ivl1 Interval table of acc1.
+#' @param ivl2 Interval table of acc2.
+#' @param pos Positions on the acc2 axis.
 getSequntialBlocksAt_n <- function(ivl1, ivl2, pos){
   
   res = rep(NA, length(pos))

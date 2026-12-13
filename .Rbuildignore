@@ -1,3 +1,6 @@
-^((?!^(DESCRIPTION|NAMESPACE|inst|R|man|src)(/|$)).)*$
+^((?!^(DESCRIPTION|NAMESPACE|LICENSE|inst|R|man|src)(/|$)).)*$
 ^src/.*\.o$
 ^src/.*\.so$
+\.pyc$
+\.old$
+__pycache__

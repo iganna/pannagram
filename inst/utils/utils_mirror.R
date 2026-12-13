@@ -70,7 +70,9 @@ invertMask <- function(mask) {
 #' @return A named character vector of masked sequences.
 #'
 #' @examples
+#' \dontrun{
 #' maskSeqs(c(seq1 = "ATGC"), c(A = "X", T = "Y", G = "Z", C = "W"))
+#' }
 #'
 maskSeqs <- function(seqs, mask) {
   seqs.masked <- sapply(seqs, function(s) {
@@ -126,8 +128,10 @@ genMask <- function(bases = c("A", "C", "G", "T"), echo=T){
 #' @return A named vector representing the selected mask row.
 #'
 #' @examples
+#' \dontrun{
 #' getMask()
 #' getMask(id = 1, bases = c("A", "T"))
+#' }
 #'
 # @export
 getMask <- function(id = 9, bases = c("A", "C", "G", "T")){

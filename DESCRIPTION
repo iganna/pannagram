@@ -24,7 +24,31 @@ URL: https://github.com/iganna/pannagram, https://iganna.github.io/pannagram/
 BugReports: https://github.com/iganna/pannagram/issues
 Depends: R (>= 4.0)
 Encoding: UTF-8
-Imports: Rcpp
+Imports:
+    ape,
+    Biostrings,
+    crayon,
+    ggplot2,
+    grDevices,
+    igraph,
+    Rcpp,
+    reshape2,
+    stats,
+    utils
+Suggests:
+    cowplot,
+    data.table,
+    doParallel,
+    foreach,
+    ggtree,
+    gridExtra,
+    Matrix,
+    pwalign,
+    ragg,
+    rhdf5,
+    stringi,
+    stringr,
+    testthat
 LinkingTo: Rcpp
 Roxygen: list(markdown = TRUE)
 Config/roxygen2/version: 8.0.0

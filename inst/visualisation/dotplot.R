@@ -86,8 +86,15 @@ dotplot <- function(seq1, seq2, wsize=15, nmatch=12) {
 }
 
 
-#' @export
+#' Create a Dotplot for Two Protein Sequences
 #'
+#' @param seq1 A character vector representing the first sequence.
+#' @param seq2 A character vector representing the second sequence.
+#' @param wsize Window size for the comparison (an integer).
+#' @param nmatch Minimum number of matches required within the window (an integer).
+#'
+#' @return A ggplot object representing the dotplot.
+#' @export
 dotprot <- function(seq1, seq2, wsize=10, nmatch=5) {
   
   if(wsize < nmatch) stop('wsize must be larger than nmatch')
@@ -146,6 +153,7 @@ dotprot <- function(seq1, seq2, wsize=10, nmatch=5) {
 #' @param seq A character vector representing the nucleotide sequence.
 #' @param wsize Window size for the comparison (an integer). 
 #' @param nmatch Minimum number of matches required within the window (an integer). 
+#' @param return.mx Logical; if TRUE, return a list with the hits (`val`) and the axis limit (`dim`) instead of the plot.
 #' 
 #' @return A ggplot object representing the self-comparison dotplot.
 #' 
@@ -226,8 +234,10 @@ dotself <- function(seq, wsize=15, nmatch=12, return.mx=F) {
 #'
 #' @examples
 #' # Example usage:
-#' seq <- c("A", "C", "G", "T", "A", "C", "G", "T", "A", "C", "G", "T")
-#' dotspiegel(seq, wsize = 3, nmatch = 2)
+#' if (requireNamespace("gridExtra", quietly = TRUE)) {
+#'   seq <- c("A", "C", "G", "T", "A", "C", "G", "T", "A", "C", "G", "T")
+#'   dotspiegel(seq, wsize = 3, nmatch = 2)
+#' }
 #'
 #' @export
 dotspiegel <- function(seq, wsize=15, nmatch=12) {
@@ -237,7 +247,7 @@ dotspiegel <- function(seq, wsize=15, nmatch=12) {
   p.fw = dotplot(seq, seq, wsize, nmatch) + ggtitle('seq vs seq')
   p.rev = dotplot(seq, rev(seq), wsize, nmatch) + ggtitle('seq vs rev(seq)')
   
-  pp = invisible(grid.arrange(p.fw, p.rev, nrow = 1))
+  pp = invisible(gridExtra::grid.arrange(p.fw, p.rev, nrow = 1))
   
   return(pp)
 }
@@ -250,7 +260,7 @@ dotspiegel <- function(seq, wsize=15, nmatch=12) {
 #' @param wsize The window size to be used in the dot plot.
 #' @param nmatch.range Optional; a vector of match thresholds to use.
 #'                     If NULL, defaults to wsize:(wsize-5).
-#' @param n.row Optional; number of rows in the output grid (default = 2).
+#' @param nrow Optional; number of rows in the output grid (default = 1).
 #' @return A graphical object containing the grid of dotplots.
 #'
 #' @export
@@ -427,6 +437,7 @@ dotscore <- function(seq1, seq2, wsize=10, nmatch=9, method='dotplot') {
 #' @param seq2 Character string, second DNA sequence.
 #' @param wsize Integer, window size (default: 10).
 #' @param nmatch Integer, minimum number of matching characters per window (default: 9).
+#' @param strand Integer, which matches to count: 0 - both strands (default), 1 - forward only, -1 - reverse complement only.
 #'
 #' @return Numeric value — proportion of seq1 covered by matches with seq2 or its reverse complement.
 #' @export
@@ -461,6 +472,17 @@ dotScore <- function(...) {
   dotscore(...)
 }
 
+#' Dotplot Values for Two Nucleotide Sequences
+#'
+#' The hits of \code{dotplot} as a table, without plotting.
+#'
+#' @param seq1 A character vector representing the first nucleotide sequence.
+#' @param seq2 A character vector representing the second nucleotide sequence.
+#' @param wsize Window size for the comparison (an integer).
+#' @param nmatch Minimum number of matches required within the window (an integer).
+#'
+#' @return A data frame with columns \code{x}, \code{y} and \code{value}: positions
+#' of the windows and the number of matches, negative for the reverse complement.
 #' @export
 dotvalue <- function(seq1, seq2, wsize=15, nmatch=12) {
   

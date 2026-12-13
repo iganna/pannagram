@@ -5,7 +5,7 @@
 #' calculates their positions, lengths, and on which strand they are located.
 #'
 #' @param seq.init A character string representing the DNA sequence.
-#' @param seq A character string or named character string representing the nucleotide sequence.
+#' @param orf.min.len Minimum length of an ORF in amino acids (default is 25).
 #' @return A list with two elements:
 #'   \item{pos}{A data frame of ORF positions including columns for start (`beg`), end (`end`), length in nucleotides (`len`), 
 #'   length in amino acids (`aalen`), and strand (`strand`).}
@@ -93,6 +93,11 @@ orfFinder <- function(seq.init, orf.min.len = 25){
 #' @param df A data frame with columns `beg`, `end`, and `strand`, 
 #'          where `beg` and `end` are the start and end positions of the ORFs, 
 #'          and `strand` indicates the direction (`+` for forward, `-` for reverse).
+#' @param optimal Logical, pack ORFs into rows without overlap; if FALSE, each ORF gets its own row (default is FALSE).
+#' @param s.color Name of the column in `df` used for colours (default is `'strand'`); if absent, ORFs are coloured by row.
+#' @param y Optional vector of vertical positions of the ORFs, overrides the computed rows.
+#' @param show.legend Logical, show the legend and the y-axis text (default is FALSE).
+#' @param arrow.size Size of the arrow heads in inches (default is 0.05).
 #' @return A ggplot object representing the ORFs as horizontal arrows. 
 #' 
 #' @examples

@@ -269,7 +269,7 @@ cleanBigOverlapsQuery <- function(x.df, rm.threshold = 0.5){
 #'
 #' The function identifies and processes peviously defined overlaps.
 #'
-#' @param x.sk A data frame with the alignment
+#' @param x.df A data frame with the alignment
 #'
 #' @return A modified data frame without overlaps.
 #' 
@@ -552,7 +552,7 @@ cutSmallOverlaps <- function(x.sk){
 #' to the original genomes. It ensures that all positions remain accurate and were not distorted
 #' during any insinuations in the alignment process.
 #'
-#' @param t A data frame containing alignment information.
+#' @param x A data frame containing alignment information.
 #' @param base.fas.fw A character vector representing the forward base genome sequence.
 #' @param base.fas.bw A character vector representing the backward base genome sequence.
 #' @param query.fas A character vector representing the query genome sequence.
@@ -605,6 +605,7 @@ checkCorrespToGenome <- function(x, base.fas.fw, base.fas.bw, query.fas, k = 10)
 }
 
 #' Check the length consistency of sequences in a data frame
+#' @param x.gap A data frame with the alignment; aligned query and base sequences in columns 8 and 9.
 checkLengths <- function(x.gap) {
   for(igap in seq_len(nrow(x.gap))) {
     s1 = x.gap[igap, 9]
@@ -636,7 +637,8 @@ checkLengths <- function(x.gap) {
 #' @param y.top The top y-coordinate (base)
 #' @param w.beg The beginning of the window (base)
 #' @param w.end The end of the window (base)
-#' @param vist.info A list containing traversal information.
+#' @param visit.info A list containing traversal information.
+#' @param forward Logical. If TRUE, the skipped window is not passed to the next step. Default is FALSE.
 #'
 #' @return A list containing updated traversal information.
 #'
@@ -978,7 +980,7 @@ getCorresp2BaseSign <- function(x, base.len){
 #' Set Direction for Synteny Blocks in the  Alignment
 #'
 #'
-#' @param t A data frame containing alignment information with columns 'V4' and 'V5' indicating positions.
+#' @param x A data frame containing alignment information with columns 'V4' and 'V5' indicating positions.
 #' @param base.len An integer representing the length of the base sequence used in the alignment.
 #'
 #' @return A modified data frame with an additional column 'dir' indicating the direction (0 for forward, 1 for reverse).

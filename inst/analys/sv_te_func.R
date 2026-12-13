@@ -239,6 +239,7 @@ svTeRun <- function(v, nt = 'A', mism.penalty = 2){
 #' @param s A single sequence (string).
 #' @param max.nt.frac Maximum fraction of one nucleotide.
 #' @param min.nt Minimum number of distinct nucleotides.
+#' @param min.k2 Minimum number of distinct dinucleotides (0 switches the check off).
 #'
 #' @return `TRUE` if the sequence is complex enough.
 #'
@@ -343,10 +344,13 @@ svAlnLocal <- function(a, b, match = 2, mism = -3, gap = -5){
 #' The hit is accepted only if it is anchored at both termini of the sequence.
 #'
 #' @param s A single sequence (string).
-#' @param w.max,w.min Sizes of the nested terminal windows.
+#' @param w.max Maximum size of the terminal window.
 #' @param min.len Minimum length of the LTR.
 #' @param min.ident Minimum identity between the two LTR copies.
 #' @param max.offset Maximum distance between the hit and the terminus of the sequence.
+#' @param off.free Offset from the terminus that costs nothing; further away the required identity grows.
+#' @param ident.per.off Growth of the required identity per nucleotide of the offset beyond `off.free`.
+#' @param max.nt.frac Maximum share of one nucleotide, against low-complexity termini.
 #' @param k,band,max.gap Parameters of \code{\link{svTeChain}}.
 #'
 #' @return A list describing the LTR pair, or `NULL`.
@@ -423,16 +427,13 @@ findLTR <- function(s, w.max = 2000, min.len = 40, min.ident = 0.7,
 #'
 #' @param s A single sequence (string).
 #' @param w.max,w.min Sizes of the nested terminal windows.
+#' @param mism Mismatch penalties of the local alignment; every value is tried.
 #' @param min.len Minimum length of the TIR.
-#' @param min.ident Minimum identity between the two copies.
-#' @param min.score Minimum score of the local alignment; together with the
-#' identity it keeps random hits out, see the calibration in the tests.
 #' @param max.offset Maximum distance between an arm and the terminus.
-#' @param off.free Distance from the terminus that costs nothing; further away
-#' the required score grows by `score.per.off` for every nucleotide. An arm that
-#' does not touch the terminus is a weaker claim and has to be a better repeat.
-#' @param score.per.off Growth of the required score per nucleotide of the offset.
+#' @param alpha Maximum expected number of chance hits (E-value) over the whole search.
+#' @param n.cand Number of local alignments looked at in each window (declumping).
 #' @param max.nt.frac Maximum share of one nucleotide, against low-complexity termini.
+#' @param min.k2 Minimum number of distinct dinucleotides in the arm, see \code{\link{svTeComplex}}.
 #'
 #' @return A list describing the TIR pair, or `NULL`.
 #'

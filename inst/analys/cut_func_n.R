@@ -14,7 +14,9 @@
 #' @param mode Mode of extraction: either `"seq"` (sequence coordinates) or `"pos"` (alignment coordinates).
 #' @param aln.type Prefix for alignment files (default `"pan"`).
 #' @param ref.acc Reference accession ID if you built in the reference-based alignment.
-#' @param echoWhether to print verbose messages (default `FALSE`).
+#' @param echo Whether to print verbose messages (default `FALSE`).
+#' @param acc.aln Optional vector of accession names to keep (default `NULL`, all accessions).
+#' @param ... Paths for the output of Pannagram v1.1: `path.msa` or `path.cons`, used instead of `path.proj`.
 #'
 #' @return A matrix where each row corresponds to an accession and columns represent aligned bases in the specified region.
 #'

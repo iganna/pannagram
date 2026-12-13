@@ -10,9 +10,6 @@ library(ggplot2)
 #' (`V2`, `V3`) - begin-end positions in a query sequence
 #' (`V4`, `V5`) - begin-end positions in a reference sequence
 #' 
-#' @param base.len Numeric length of the reference sequence. 
-#' If provided, the reference coordinated in `x` will be processed with the `getBase` function.
-#' 
 #' @param hlines Numeric vector. Y-coordinates at which horizontal lines should be drawn. Default is `NULL`.
 #' @param vlines Numeric vector. X-coordinates at which vertical lines should be drawn. Default is `NULL`.
 #' @param col.fw Color for forward-oriented synteny blocks. Default is '#27374D'.
@@ -24,6 +21,7 @@ library(ggplot2)
 #' @param ref.label String to label y axis of the plot
 #' @param expand.axis A vector of range expansion constants used to add axis padding. Defaults to `waiver()`.
 #' To eliminate axis offsets set to `c(0,0)`. See docs for `scale_x_continuous` or `scale_y_continuous` for more details.
+#' @param npx Size of the pixel grid used to deduplicate points when `show.point` is `TRUE`. Default is `3000`.
 #'
 #' @return A `ggplot2` plot object.
 #'
@@ -127,12 +125,11 @@ plotSynteny <- function(x,
 #'
 #' This function wraps `plotSynteny` to visualize synteny regions between two full genomes, reading the files, produced by the pangen pipeline
 #'
-#' @param alignments.path Char with path to **directory**, where `.rds` files with alignments are located. By default, pangen pipeline writes such files into dir with **alignments_** prefix
-#' @param query.name Char with path to **FASTA file** with genome, used as query (horizontal axis)
-#' @param ref.name Char with path to **FASTA file** with genome, used as reference (vertical axis)
-#' @param seq.order Sequence reordering type (both axis): 'default': fasta file order, 'descending': sorted from longest to shortest sequence, 'alphanum': sorted by sequence labels (excluding accession number)
-#' @param query.label Char for x axis label (query). Default `NULL` will automatically deduce label based on given `query.name`
-#' @param ref.label Char for y axis label (reference). Default `NULL` will automatically deduce label based on given `ref.name`
+#' @param path.aln Char with path to **directory**, where `<acc>_<i>_<j>_maj.rds` files with alignments are located
+#' @param acc Char with the name of the accession, used as query (horizontal axis)
+#' @param ref Char with the name of the reference accession (vertical axis)
+#' @param chr.len Data frame with chromosome lengths: columns `acc`, `chr`, `len`, and optionally `name` for axis annotations
+#' @param seq.order Sequence reordering type (both axis): 'default': fasta file order, 'descending': sorted from longest to shortest sequence, 'alphanum': sorted by the names in `chr.len$name` (text, then number), or by the number when there are no names
 #'
 #' @return A `ggplot2` plot object.
 #'
@@ -178,17 +175,22 @@ plotSynAllChr <- function(path.aln,
   
   # === === === === Reordering === === === ===
   if (seq.order=="descending") {
-    order.acc <- order(-n.chr.acc)
-    order.ref <- order(-n.chr.ref)
+    order.acc <- order(-chr.len.acc$len)
+    order.ref <- order(-chr.len.ref$len)
   } else if (seq.order == "alphanum"){
-    stop('Wrong name')
-    # order.acc <- order(acc.labels)
-    # order.ref <- order(ref.labels)
+    # Natural order of the names: Chr2 before Chr10
+    orderAlphanum <- function(chr.len.x){
+      if(!("name" %in% colnames(chr.len.x))) return(order(chr.len.x$chr))
+      s = as.character(chr.len.x$name)
+      order(gsub('[0-9]+', '', s), suppressWarnings(as.numeric(gsub('[^0-9]', '', s))), s)
+    }
+    order.acc <- orderAlphanum(chr.len.acc)
+    order.ref <- orderAlphanum(chr.len.ref)
   } else if (seq.order == "default"){
     order.acc <- 1:n.chr.acc
     order.ref <- 1:n.chr.ref
   } else {
-    stop("Unknown keyword for `seq.order`. Options: 'default', 'descending'")
+    stop("Unknown keyword for `seq.order`. Options: 'default', 'descending', 'alphanum'")
   }
   
   # === === === === Main === === === ===
@@ -209,8 +211,9 @@ plotSynAllChr <- function(path.aln,
       if (file.exists(file.aln)) {
         # Synteny
         data.ij <- readRDS(file.aln)[, c("V2", "V3", "V4", "V5")]
-        data.ij[, c("V2", "V3")] = data.ij[, c("V2", "V3")] + cum.acc[i.acc]
-        data.ij[, c("V4", "V5")] = data.ij[, c("V4", "V5")] + cum.ref[i.ref]
+        # Offsets follow the order on the plot, not the number of the chromosome
+        data.ij[, c("V2", "V3")] = data.ij[, c("V2", "V3")] + cum.acc[which(order.acc == i.acc)]
+        data.ij[, c("V4", "V5")] = data.ij[, c("V4", "V5")] + cum.ref[which(order.ref == i.ref)]
         df.list[[length(df.list) + 1]] <- data.ij
       }
     }
@@ -259,7 +262,7 @@ plotSynAllChr <- function(path.aln,
                    hlines = h.sep.ref,
                    vlines = v.sep.acc,
                    show.point = TRUE,
-                   expand = c(0, 0)
+                   expand.axis = c(0, 0)
   ) +
     annotate("text", x = cum.acc[-1], y = rep(0, length(cum.acc) - 1),
              label = acc.labels,
@@ -337,6 +340,9 @@ syntenyplot <- function(path.project,
 #' @param acc Accession identifier whose coordinates will
 #'   be plotted on the y-axis.
 #' @param i.chr Chromosome index.
+#' @param aln.type Prefix of the alignment files (default is 'pan'); set to 'ref' when `ref.acc` is given.
+#' @param ref.acc Reference accession used as a suffix of the alignment file name (default is '', no suffix).
+#' @param size Size of the points.
 #'
 #' @import ggplot2
 #' @export
