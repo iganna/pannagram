@@ -2,6 +2,8 @@ library(testthat)
 
 if(!exists("findRuns"))      source(system.file("utils/utils.R", package = "pannagram"))
 if(!exists("ivlFromPieces")) source(system.file("utils/interval_func.R", package = "pannagram"))
+if(!exists("findBreaks"))          source(system.file("pangen/comb_func.R", package = "pannagram"))
+if(!exists("getCorresp2BaseSign")) source(system.file("pangen/synteny_func.R", package = "pannagram"))
 
 # Every interval operation is checked against the legacy vector code it replaces.
 

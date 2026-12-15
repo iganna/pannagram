@@ -4,6 +4,7 @@ library(testthat)
 # the interval codec explicitly when it is not already on the search path.
 if(!exists("findRuns"))    source(system.file("utils/utils.R", package = "pannagram"))
 if(!exists("ivlFromVec"))  source(system.file("utils/interval_func.R", package = "pannagram"))
+if(!exists("defineBlocks"))  source(system.file("analys/analys_func.R", package = "pannagram"))
 
 # Reference implementations copied from the legacy (vector) code path, so the
 # interval codec is checked against what pannagram actually did before.
