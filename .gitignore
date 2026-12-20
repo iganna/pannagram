@@ -28,3 +28,4 @@ inst/pangen/_prev_backup/
 # Local pre-refactor snapshot
 _prev_backup.disabled/
 PROGRESS.md
+inst/single/msa_codex/*.so

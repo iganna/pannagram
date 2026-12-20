@@ -1590,7 +1590,7 @@ with_level 1 pokaz_stage "Step ${step_num}. Run ADDITIONAL MAFFT."
 
 # Logs
 step_name="step${step_num}_comb_08_mafft2"   # display only
-set_step_paths "comb_08_mafft2"
+set_step_paths "comb_08_mafft2_single"
 mkdir -p ${path_log_step}
 
 # Start
@@ -1622,11 +1622,12 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
         path_inter_synteny_large_second="${path_inter_synteny}large_${i}_${i}_second/"
 
         Rscript $INSTALLED_PATH/pangen/comb_08_mafft2.R \
+            --refiner single \
             --cores ${cores} \
             --path.mafft.in ${path_inter_synteny_large_second} \
             --path.mafft.out ${path_inter_synteny_large} \
             --path.log ${path_log_step_chr} \
-            --log.level ${log_level}
+            --log.level ${log_level} || exit 1
 
         rm -rf "${path_inter_synteny_large_second}tmp/"
         echo "Done" >> "$log_chromosome"

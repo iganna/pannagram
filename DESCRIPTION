@@ -31,6 +31,7 @@ Imports:
     ggplot2,
     grDevices,
     igraph,
+    processx,
     Rcpp,
     reshape2,
     stats,

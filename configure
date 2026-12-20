@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+cd inst/single/msa_codex
+cc=${CC:-gcc}
+cxx=${CXX17:-${CXX:-g++}}
+$cc -O3 -std=c11 -shared -fPIC chain.c -lm -o chain.so
+$cc -O3 -std=c11 -shared -fPIC overlap.c -lm -o overlap_dp.so
+$cc -O3 -std=c11 -shared -fPIC sparse.c -lm -o sparse_dp.so
+$cc -O3 -std=c11 -fPIC -c block_bridge.c -o bridge.o
+$cxx -O3 -std=c++17 -shared -fPIC block_chain.cpp bridge.o -lm -o block_dp.so
+$cc -O3 -shared -fPIC run_stats.c -o run_stats.so
+$cxx -O3 -std=c++17 -shared -fPIC word_index.cpp -o word_index.so
+$cc -O3 -shared -fPIC context_counts.c -lm -o context_counts.so
+$cc -O3 -shared -fPIC limited.c -lm -o limited.so
+rm -f bridge.o
