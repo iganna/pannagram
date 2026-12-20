@@ -501,6 +501,47 @@ pokaz_stage "Check Steps"
 # version is brought over to the number-free layout before anything is inspected.
 migrate_legacy_step_markers "${path_log}"
 
+# Single migration preflight. A previous release could leave both refiner
+# markers alongside legacy combined files. Check before -s removes evidence.
+prepare_single_upgrade() {
+    local id i base
+    local -a stale=()
+    if [[ -f ${path_log}comb_08_mafft2_single_done && ! -f ${path_log}comb_08_mafft2_done ]]; then
+        return 0
+    fi
+    for id in comb_09_combine comb_10_final comb_14_trans_pan \
+              comb_{11,12,13}_extra{1,2} comb_14_trans_extra2; do
+        if [[ -f ${path_log}${id}_done.single-reset && ! -f ${path_log}${id}_done ]]; then
+            continue
+        fi
+        if [[ -f ${path_log}${id}_done ]] || compgen -G "${path_log}${id}/*" >/dev/null; then
+            stale+=("$id")
+        fi
+    done
+    if (( ${#stale[@]} == 0 )); then
+        return 0
+    fi
+
+    # A completed project may already have discarded inter_synteny.
+    if (( step_start == 0 || step_start >= 16 )); then
+        for ((i=1; i<=nchr; i++)); do
+            base="${path_inter_synteny}large_${i}_${i}"
+            if [[ ! -d ${base}_aln || ( -s ${path_inter_msa}loci_large_${i}_${i}.txt && ! -d ${base}_second ) ]]; then
+                echo "Missing intermediate alignments for chromosome $i. Restore inter_synteny or rebuild from the original inputs with -s 1 -cleanup." >&2
+                return 1
+            fi
+        done
+    fi
+    if [[ $clean != T ]] || (( step_start == 0 || step_start > 16 )); then
+        echo "Legacy alignment checkpoints detected. Restart pannagram_n with -s 16 -cleanup to rebuild single and dependent results." >&2
+        return 1
+    fi
+    single_upgrade_steps=("${stale[@]}")
+}
+
+single_upgrade_steps=()
+prepare_single_upgrade || exit 1
+
 # Define the log directory
 step_files=$(find "${path_log}" -maxdepth 1 -type f -name "*_done")
 
@@ -562,6 +603,16 @@ else
         done
 
     fi 
+fi
+
+# Persist the authorized cleanup across a bounded run or interruption.
+# A stage consumes its reset flag only after clearing its own logs and outputs.
+if (( ${#single_upgrade_steps[@]} )); then
+    for id in "${single_upgrade_steps[@]}"; do
+        touch "${path_log}${id}_done.single-reset"
+        rm -f "${path_log}${id}_done"
+    done
+    rm -f "${path_log}comb_08_mafft2_done" "${path_log}comb_08_mafft2_single_done"
 fi
 
 if [ "$step_end" -ne 100 ]; then
@@ -1586,7 +1637,7 @@ source $INSTALLED_PATH/utils/chunk_step_done.sh
 
 
 # ---- Additional MAFFT ----
-with_level 1 pokaz_stage "Step ${step_num}. Run ADDITIONAL MAFFT."
+with_level 1 pokaz_stage "Step ${step_num}. Refine long alignments with single."
 
 # Logs
 step_name="step${step_num}_comb_08_mafft2"   # display only
@@ -1634,6 +1685,7 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
     done
 
     # Done
+    rm -f "${path_log}comb_08_mafft2_done"
     mark_step_done
 fi
 
@@ -1657,11 +1709,12 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
     # The log folder holds per-chromosome subdirectories, so it needs a recursive
     # removal: plain `rm -f "${path_log_step}"*` exits with 1 on them and the
     # error trap then kills the whole run right before the step starts.
-    if   [ "$clean" == "T" ]; then
+    if [[ $clean == T || -f ${step_file}.single-reset ]]; then
         clean_dir_content "${path_log_step}"
         for ((i=1; i<=nchr; i++)); do
             remove_dir_if_exists "${path_inter_synteny}large_${i}_${i}/"
         done
+        rm -f "${step_file}.single-reset"
     fi
 
     for ((i=1; i<=nchr; i++)); do
@@ -1715,12 +1768,13 @@ mkdir -p ${path_log_step}
 if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
     # ---- Clean up the output folders ----
-    if   [ "$clean" == "T" ]; then
+    if [[ $clean == T || -f ${step_file}.single-reset ]]; then
         touch ${path_features_msa}pan_fake.h5
         touch ${path_log_step}fake.log
 
         rm -f ${path_features_msa}pan*h5
         rm -f ${path_log_step}*
+        rm -f "${step_file}.single-reset"
     fi
 
     Rscript $INSTALLED_PATH/pangen/comb_10_final_aln_n.R  \
@@ -1802,13 +1856,14 @@ mkdir -p ${path_log_step}
 if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
     # ---- Clean up the output folders ----
-    if   [ "$clean" == "T" ]; then 
+    if [[ $clean == T || -f ${step_file}.single-reset ]]; then
         touch ${path_features_msa}trans_fake.h5
         touch ${path_log_step}fake.log
 
         rm -f ${path_features_msa}trans_*.h5
         rm -f ${path_log_step}*
-    fi  
+        rm -f "${step_file}.single-reset"
+    fi
 
     # Chromosomes could be removed with intermediate files: extract them again
     flag_chrom_new="F"
@@ -1884,14 +1939,15 @@ mkdir -p ${path_log_step}
 if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
     # ---- Clean up the output folders ----
-    if   [ "$clean" == "T" ]; then 
+    if [[ $clean == T || -f ${step_file}.single-reset ]]; then
         touch ${path_extra_long}fake
         touch ${path_log_step}fake.log
 
         rm -rf ${path_extra_long}*
         # find ${path_extra_long} -exec rm -rf {} +
         rm -f ${path_log_step}*
-    fi  
+        rm -f "${step_file}.single-reset"
+    fi
 
     Rscript $INSTALLED_PATH/pangen/comb_11_extra_seqs2_n.R  \
             --cores ${cores} \
@@ -1921,7 +1977,7 @@ mkdir -p ${path_log_step}
 if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
     # ---- Clean up the output folders ----
-    if   [ "$clean" == "T" ]; then 
+    if [[ $clean == T || -f ${step_file}.single-reset ]]; then
         touch ${path_extra_long}fake_out.RData
         touch ${path_extra_long}fake_len.RData
         touch ${path_log_step}fake.log
@@ -1929,7 +1985,8 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
         rm -rf ${path_extra_long}*out.RData
         rm -rf ${path_extra_long}*len.RData
         rm -f ${path_log_step}*
-    fi  
+        rm -f "${step_file}.single-reset"
+    fi
 
     Rscript $INSTALLED_PATH/pangen/comb_12_extra_seqs_aln_n.R  \
             --cores ${cores} \
@@ -1959,13 +2016,14 @@ mkdir -p ${path_log_step}
 if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
     # ---- Clean up the output folders ----
-    if   [ "$clean" == "T" ]; then 
+    if [[ $clean == T || -f ${step_file}.single-reset ]]; then
         touch ${path_features_msa}extra1_out.h5
         touch ${path_log_step}fake.log
 
         rm -rf ${path_features_msa}extra1*.h5
         rm -f ${path_log_step}*
-    fi  
+        rm -f "${step_file}.single-reset"
+    fi
 
     Rscript $INSTALLED_PATH/pangen/comb_13_fill_aln_n.R  \
             --cores ${cores} \
@@ -1997,14 +2055,15 @@ mkdir -p ${path_log_step}
 if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
     # ---- Clean up the output folders ----
-    if   [ "$clean" == "T" ]; then 
+    if [[ $clean == T || -f ${step_file}.single-reset ]]; then
         touch ${path_extra_long2}fake
         touch ${path_log_step}fake.log
 
         rm -rf ${path_extra_long2}*
         # find ${path_extra_long2} -exec rm -rf {} +
         rm -f ${path_log_step}*
-    fi  
+        rm -f "${step_file}.single-reset"
+    fi
 
     Rscript $INSTALLED_PATH/pangen/comb_11_extra_seqs2_n.R  \
             --cores ${cores} \
@@ -2038,7 +2097,7 @@ mkdir -p ${path_log_step}
 if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
     # ---- Clean up the output folders ----
-    if   [ "$clean" == "T" ]; then 
+    if [[ $clean == T || -f ${step_file}.single-reset ]]; then
         touch ${path_extra_long2}fake_out.RData
         touch ${path_extra_long2}fake_len.RData
         touch ${path_log_step}fake.log
@@ -2046,7 +2105,8 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
         rm -rf ${path_extra_long2}*out.RData
         rm -rf ${path_extra_long2}*len.RData
         rm -f ${path_log_step}*
-    fi  
+        rm -f "${step_file}.single-reset"
+    fi
 
     Rscript $INSTALLED_PATH/pangen/comb_12_extra_seqs_aln_n.R  \
             --cores ${cores} \
@@ -2078,13 +2138,14 @@ mkdir -p ${path_log_step}
 if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
     # ---- Clean up the output folders ----
-    if   [ "$clean" == "T" ]; then 
+    if [[ $clean == T || -f ${step_file}.single-reset ]]; then
         touch ${path_features_msa}extra2_out.h5
         touch ${path_log_step}fake.log
 
         rm -rf ${path_features_msa}extra2*.h5
         rm -f ${path_log_step}*
-    fi  
+        rm -f "${step_file}.single-reset"
+    fi
 
     Rscript $INSTALLED_PATH/pangen/comb_13_fill_aln_n.R  \
             --cores ${cores} \
@@ -2140,13 +2201,14 @@ mkdir -p ${path_log_step}
 if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
     # ---- Clean up the output folders ----
-    if   [ "$clean" == "T" ]; then 
+    if [[ $clean == T || -f ${step_file}.single-reset ]]; then
         touch ${path_features_msa}trans_fake.h5
         touch ${path_log_step}fake.log
 
         rm -f ${path_features_msa}trans_*.h5
         rm -f ${path_log_step}*
-    fi  
+        rm -f "${step_file}.single-reset"
+    fi
 
     # Chromosomes could be removed with intermediate files: extract them again
     flag_chrom_new="F"
