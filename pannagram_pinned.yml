@@ -36,6 +36,7 @@ dependencies:
   - curl=8.21.0=hae6b9f4_2
   - entrez-direct=24.0=he881be0_0
   - famsa=2.4.1=h9ee0642_0
+  - fastga=1.5.20260729=h118bc1c_0
   - font-ttf-dejavu-sans-mono=2.37=hab24e00_0
   - font-ttf-inconsolata=3.000=h77eed37_0
   - font-ttf-source-code-pro=2.038=h77eed37_0

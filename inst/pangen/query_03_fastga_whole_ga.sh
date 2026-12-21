@@ -57,6 +57,10 @@ p_ident="${p_ident:-85}"
 min_len="${min_len:-100}"
 split_chr="${split_chr:-F}"
 
+# FastGA and GIXmake exit with an error for more than 32 threads
+FASTGA_MAX_T=32
+cores_ga=$(( cores < FASTGA_MAX_T ? cores : FASTGA_MAX_T ))
+
 if [ -n "${FASTGA_BIN}" ]; then
     export PATH="${FASTGA_BIN%/}:${PATH}"
 fi
@@ -123,9 +127,10 @@ trap 'rm -rf "${tmp_dir}"' EXIT
 
 if [ ! -f "${path_ga}reference.gix" ]; then
     echo "New attempt:" > "$file_log_ref"
+    [ "$cores_ga" -lt "$cores" ] && echo "FastGA threads: ${cores_ga} (of ${cores} cores)" >> "$file_log_ref"
     python3 "$pairs_ga" ref --tasks "$file_tasks" --path_chrom "$path_chrom" --ref "$ref_name" \
             --out "$file_ref" --names "$file_names" >> "$file_log_ref" 2>&1
-    GIXmake -T"${cores}" -P"${tmp_dir}" "$file_ref" "${path_ga}reference" >> "$file_log_ref" 2>&1
+    GIXmake -T"${cores_ga}" -P"${tmp_dir}" "$file_ref" "${path_ga}reference" >> "$file_log_ref" 2>&1
 fi
 
 # ----------------------------------------------------------------------------
@@ -142,6 +147,7 @@ for acc_name in "${accessions[@]}"; do
         continue
     fi
     echo "New attempt:" > "$file_log"
+    [ "$cores_ga" -lt "$cores" ] && echo "FastGA threads: ${cores_ga} (of ${cores} cores)" >> "$file_log"
 
     file_query="${path_ga}query_${acc_name}.fasta"
     python3 "$pairs_ga" query --tasks "$file_tasks" --path_chrom "$path_chrom" --acc "$acc_name" \
@@ -157,6 +163,7 @@ for acc_name in "${accessions[@]}"; do
             awk -v d="$path_split" '/^>/ { n++; f = d "chr" n ".fasta" } { print > f }' "$file_query"
             n_chr=$(ls "$path_split" | wc -l)
             n_threads=$(( cores / n_chr > 0 ? cores / n_chr : 1 ))
+            (( n_threads > FASTGA_MAX_T )) && n_threads=$FASTGA_MAX_T
             ls "${path_split}"chr*.fasta \
               | parallel --will-cite -j "$n_chr" \
                     "FastGA -T${n_threads} -P${tmp_dir} -pafS -i${fga_ident} -l${min_len} {} ${path_ga}reference.gix > {.}.paf" \
@@ -169,7 +176,7 @@ for acc_name in "${accessions[@]}"; do
             [ $status_fga -eq 0 ] || status=$status_fga
             rm -rf "$path_split"
         else
-            FastGA -T"${cores}" -P"${tmp_dir}" -pafS -i"${fga_ident}" -l"${min_len}" \
+            FastGA -T"${cores_ga}" -P"${tmp_dir}" -pafS -i"${fga_ident}" -l"${min_len}" \
                    "$file_query" "${path_ga}reference.gix" 2>> "$file_log" \
               | python3 "$pairs_ga" pairs --tasks "$file_tasks" --names "$file_names" --acc "$acc_name" \
                         --p_ident "$p_ident" --min_len "$min_len" --threads "$cores" >> "$file_log" 2>&1

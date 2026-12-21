@@ -10,12 +10,14 @@ dependencies:
   - python >=3.10
   - numpy
   - r-processx
+  - r-jsonlite
   - pip
 
   # --- Aligners used by the script ---
   - abpoa
   - mafft
   - famsa
+  - fastga
 
   # --- Existing R stack ---
   - r-base

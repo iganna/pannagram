@@ -74,6 +74,10 @@ p_ident="${p_ident:-85}"
 min_len="${min_len:-100}"
 min_piece="${min_piece:-30}"
 
+# FastGA and GIXmake exit with an error for more than 32 threads
+FASTGA_MAX_T=32
+cores_ga=$(( cores < FASTGA_MAX_T ? cores : FASTGA_MAX_T ))
+
 if [ -n "${FASTGA_BIN}" ]; then
     export PATH="${FASTGA_BIN%/}:${PATH}"
 fi
@@ -100,6 +104,7 @@ if [ -f "$file_log" ] && grep -qx "Done\." "$file_log"; then
     exit 0
 fi
 echo "New attempt:" > "$file_log"
+[ "$cores_ga" -lt "$cores" ] && echo "FastGA threads: ${cores_ga} (of ${cores} cores)" >> "$file_log"
 
 # ----------------------------------------------------------------------------
 #                 TASKS: one line per output table
@@ -167,7 +172,7 @@ if grep -q '^>' "$file_query" && grep -q '^>' "$file_ref"; then
     tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/fastga_parts.XXXXXX")
     set +e
     set -o pipefail
-    FastGA -T"${cores}" -P"${tmp_dir}" -pafS -i"${fga_ident}" -l"${min_len}" \
+    FastGA -T"${cores_ga}" -P"${tmp_dir}" -pafS -i"${fga_ident}" -l"${min_len}" \
            "$file_query" "$file_ref" 2>> "$file_log" \
       | python3 "$parts_ga" split --tasks "$file_tasks" --path_parts "$path_parts" \
                 --names "$file_names" --p_ident "$p_ident" --max_hsps "$max_hsps" \
