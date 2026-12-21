@@ -1,15 +1,31 @@
 #!/bin/sh
 set -eu
-cd inst/single/msa_codex
 cc=${CC:-gcc}
 cxx=${CXX17:-${CXX:-g++}}
-$cc -O3 -std=c11 -shared -fPIC chain.c -lm -o chain.so
-$cc -O3 -std=c11 -shared -fPIC overlap.c -lm -o overlap_dp.so
-$cc -O3 -std=c11 -shared -fPIC sparse.c -lm -o sparse_dp.so
-$cc -O3 -std=c11 -fPIC -c block_bridge.c -o bridge.o
-$cxx -O3 -std=c++17 -shared -fPIC block_chain.cpp bridge.o -lm -o block_dp.so
-$cc -O3 -shared -fPIC run_stats.c -o run_stats.so
-$cxx -O3 -std=c++17 -shared -fPIC word_index.cpp -o word_index.so
-$cc -O3 -shared -fPIC context_counts.c -lm -o context_counts.so
-$cc -O3 -shared -fPIC limited.c -lm -o limited.so
+
+# ---- msa_heuristics (Boundary D, comb_07 and comb_12 of pannagram_n) ----
+# No floating-point contraction: the alignments are compared base by base with
+# the reference ones.
+(
+cd inst/msa_heuristics
+flags="-O3 -ffp-contract=off -fPIC"
+$cxx $flags -std=c++17 -shared split.cpp -o split.so
+$cc $flags -shared chain.c -lm -o chain.so
+$cc $flags -shared context_counts.c -lm -o context_counts.so
+$cc $flags -shared run_stats.c -lm -o run_stats.so
+$cc $flags -shared overlap.c -lm -o overlap_dp.so
+$cxx $flags -std=c++17 -shared word_index.cpp -o word_index.so
+$cc $flags -c block_bridge.c -o bridge.o
+$cxx $flags -std=c++17 -shared block_chain.cpp bridge.o -lm -o block_dp.so
 rm -f bridge.o
+
+# SIMD refinement (AVX-512). Optional: without it refine.py uses the plain
+# implementation with the same criterion. Set MSA_HEURISTICS_SIMD=0 to skip.
+rm -f refine_simd.so
+if [ "${MSA_HEURISTICS_SIMD:-1}" = "1" ]; then
+    if ! $cxx $flags -std=c++17 -march=x86-64-v4 -shared tile.cpp merge.cpp -o refine_simd.so 2>/dev/null; then
+        rm -f refine_simd.so
+        echo "msa_heuristics: SIMD refinement is not built, the plain one will be used"
+    fi
+fi
+)
