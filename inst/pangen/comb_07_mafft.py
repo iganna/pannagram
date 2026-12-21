@@ -3,6 +3,7 @@
 
 import argparse
 import os
+import shutil
 import sys
 import subprocess
 import time
@@ -335,6 +336,13 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
+
+    # Missing aligner: every locus would silently go to baddir
+    aligner_bin = args.mafft_bin if args.aligner == "mafft" else args.famsa_bin
+    if shutil.which(aligner_bin) is None:
+        print(f"Error: aligner executable is not found: {aligner_bin}", file=sys.stderr)
+        return 1
+
     in_files = read_inputs_list(args.inputs_list)
     genome_names = [os.path.basename(p) for p in in_files]
 
