@@ -274,10 +274,10 @@ fi
 # File with combinations
 file_combinations="${path_inter}combinations.txt"
 
-# Free up this file
-> ${file_combinations}
-
 if [ -z "${comb_file}" ]; then
+
+    # Free up this file
+    > ${file_combinations}
 
     if [[ "${one2one}" == 'T' ]]; then
         if [ "$nchr" != "$nchr_ref" ]; then
@@ -306,7 +306,10 @@ if [ -z "${comb_file}" ]; then
 
     option_combinations=" --combinations ${file_combinations}"
 else
-    cp ${comb_file}  ${file_combinations}
+    # The provided file can be the same file
+    if [ ! "${comb_file}" -ef "${file_combinations}" ]; then
+        cp ${comb_file}  ${file_combinations}
+    fi
     option_combinations=" --combinations ${file_combinations}"
 fi
 
@@ -316,8 +319,8 @@ printf "%s\n" "${acc_set[@]}" > "${file_accessions}"
 
 # Add reference is it's in path_in, but not in accessions file.
 if [[ "$path_ref" == "$path_in" ]]; then
-    for s in "${ref_names[@]}"; do
-        if [[ ! " ${ass_set[@]} " =~ " $s " ]]; then
+    for s in "${refs_all[@]}"; do
+        if [[ ! " ${acc_set[@]} " =~ " $s " ]]; then
             printf "%s\n" "$s" >> "${file_accessions}"
         fi
     done
@@ -510,7 +513,7 @@ if [[ $step_start -eq 0 ]]; then
     # was started cannot make a finished step look unfinished any more.
 
 else
-    # Remove all done files between start and end
+    # Remove all done files from the start
     if [[ -n "$step_files" ]]; then
         # If the previous tep does not exist - error
         step_prev=$((step_start - 1))
@@ -533,7 +536,8 @@ else
             step_num=$(step_marker_number "$file")
             [[ -n "$step_num" ]] || continue
 
-            if [[ $step_num -ge $step_start && $step_num -le $step_end ]]; then
+            # Steps after step_end depend on the recomputed ones: they are removed too
+            if [[ $step_num -ge $step_start ]]; then
                 # echo ${file}
                 rm ${file}
             fi
@@ -1785,7 +1789,7 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
         touch ${path_extra_long}fake
         touch ${path_log_step}fake.log
 
-        rm -rf ${path_extra_long}*
+        clean_dir_content "${path_extra_long}"
         # find ${path_extra_long} -exec rm -rf {} +
         rm -f ${path_log_step}*
     fi  
@@ -1823,8 +1827,8 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
         touch ${path_extra_long}fake_len.RData
         touch ${path_log_step}fake.log
 
-        rm -rf ${path_extra_long}*out.RData
-        rm -rf ${path_extra_long}*len.RData
+        clean_dir_files "${path_extra_long}" "*out.RData"
+        clean_dir_files "${path_extra_long}" "*len.RData"
         rm -f ${path_log_step}*
     fi  
 
@@ -1860,7 +1864,7 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
         touch ${path_features_msa}extra1_out.h5
         touch ${path_log_step}fake.log
 
-        rm -rf ${path_features_msa}extra1*.h5
+        clean_dir_files "${path_features_msa}" "extra1*.h5"
         rm -f ${path_log_step}*
     fi  
 
@@ -1898,7 +1902,7 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
         touch ${path_extra_long2}fake
         touch ${path_log_step}fake.log
 
-        rm -rf ${path_extra_long2}*
+        clean_dir_content "${path_extra_long2}"
         # find ${path_extra_long2} -exec rm -rf {} +
         rm -f ${path_log_step}*
     fi  
@@ -1940,8 +1944,8 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
         touch ${path_extra_long2}fake_len.RData
         touch ${path_log_step}fake.log
 
-        rm -rf ${path_extra_long2}*out.RData
-        rm -rf ${path_extra_long2}*len.RData
+        clean_dir_files "${path_extra_long2}" "*out.RData"
+        clean_dir_files "${path_extra_long2}" "*len.RData"
         rm -f ${path_log_step}*
     fi  
 
@@ -1979,7 +1983,7 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
         touch ${path_features_msa}extra2_out.h5
         touch ${path_log_step}fake.log
 
-        rm -rf ${path_features_msa}extra2*.h5
+        clean_dir_files "${path_features_msa}" "extra2*.h5"
         rm -f ${path_log_step}*
     fi  
 
