@@ -92,62 +92,143 @@ else
 fi
 blast_params="mode=${search_mode} aa=${use_aa} word=${word_size:-20} dust=${SIMSEARCH_DUST:-no}"
 
-# ---------------------------------------------
-# Run the pipeline
+# Version of the cache: results of other versions are not trusted and are recomputed.
+# Increase it when the stamps or the meaning of the cached files change.
+cache_version=2
 
+# The BLAST results are needed after this run: kept explicitly or for a later -afterblast
+if [ "$keep_blast_flag" -eq 1 ] || [ "$stop_after_blast_flag" -eq 1 ]; then
+    blast_kept=1
+else
+    blast_kept=0
+fi
+
+# A stamp is published as a whole: an interrupted write leaves no stamp
+stamp_write() {
+    printf '%s\n' "$2" > "${1}.part" && mv -f "${1}.part" "$1"
+}
+
+# Sizes of files, to notice damaged or changed ones
+file_sizes() {
+    local f
+    for f in "$@"; do
+        printf '%s ' "$(wc -c < "$f" | tr -d ' ')"
+    done
+}
+
+# Identity floor of BLAST itself (-perc_identity of the nucleotide search on sequences):
+# hits below it are not in the BLAST results, so these results can serve only
+# a search with the same or a higher similarity
+if [ "$search_mode" == "seq" ] && [ "$use_aa" -ne 1 ]; then
+    identity_min=$((similarity - 1))
+else
+    identity_min=0
+fi
+
+# Checksums of the targets, computed once
+declare -A target_sums
 for db_file in "${db_files[@]}"; do
-    db_pref=$(basename "$db_file")
-    db_pref=${db_pref%%.*}
+    target_sums[$db_file]=$(cksum < "${path_genome}${db_file}")
+done
+
+# Names of the files of a target and everything its results depend on:
+# query, target content and search parameters.
+# The target is identified by its content: the same path and size do not
+# guarantee the same sequences.
+target_setup() {
+    db_file="$1"
+    db_pref=${db_file%%.*}
+    db_name="${db_pref}"
     file_out_pref="${output_pref}${db_pref}_${similarity}_${coverage}"
     file_out_cnt="${file_out_pref}.cnt"
-
-    # Everything the result depends on: query, target content and search parameters.
-    # The target is identified by its content: the same path and size do not
-    # guarantee the same sequences.
-    db_file_full="${path_genome}${db_file}"
     file_out_stamp="${file_out_pref}.stamp"
-    target_stamp="target $(cksum < "$db_file_full")"
-    blast_stamp="query ${query_sum}
+    db_file_full="${path_genome}${db_file}"
+    db_path_intermediate="${intermediate_dir}/${db_name}"
+    blast_res="${intermediate_dir}/${db_name}.blast.tmp"
+    target_stamp="target ${target_sums[$db_file]}"
+    blast_stamp="cache ${cache_version}
+query ${query_sum}
 ${target_stamp}
 blast ${blast_params}"
     run_stamp="${blast_stamp}
 params gap=${gap_factor:-1} gapabs=${gap_abs:-20000}"
+}
 
-    # Only a genome search keeps its results between runs, and only when all of them are there.
-    # (The .rds of a search on sequences does not depend on the thresholds in its name.)
-    if [ "$search_mode" == "genome" ] && \
-       [ -f "$file_out_cnt" ] && [ -f "${file_out_pref}.table" ] && [ -f "${file_out_pref}.gff" ] && \
-       [ -f "$file_out_stamp" ] && [ "$(cat "$file_out_stamp")" == "$run_stamp" ]; then
+# Why the BLAST results of the current target cannot be used (empty if they can)
+blast_problem() {
+    if [ ! -f "$blast_res" ]; then
+        echo "the file is not found"
+        return
+    fi
+    if [ ! -f "${blast_res}.stamp" ]; then
+        echo "its origin is unknown (made by an older version or by an interrupted run)"
+        return
+    fi
+    if [ "$(grep -v '^identity.min \|^size ' "${blast_res}.stamp")" != "$blast_stamp" ]; then
+        echo "it was obtained for another query, target or BLAST parameters, or by another version"
+        return
+    fi
+    if [ "$(sed -n 's/^size //p' "${blast_res}.stamp")" != "$(file_sizes "$blast_res")" ]; then
+        echo "its size differs from the recorded one (the file is damaged or was changed)"
+        return
+    fi
+    local id_min=$(sed -n 's/^identity.min //p' "${blast_res}.stamp")
+    if [ -z "$id_min" ] && [ "$identity_min" -ne 0 ]; then
+        echo "its identity floor is unknown"
+        return
+    fi
+    if [ "${id_min:-0}" -gt "$identity_min" ]; then
+        echo "it has only the hits with identity >= ${id_min}%, the similarity ${similarity}% needs >= ${identity_min}%"
+        return
+    fi
+}
+
+# Only a genome search keeps its results between runs, and only when all of them are there.
+# (The .rds of a search on sequences does not depend on the thresholds in its name.)
+# The stamp holds the sizes of the results: damaged or changed ones are recomputed.
+# With -keepblast or -stopafterblast the BLAST results must be there too.
+results_ready() {
+    [ "$search_mode" == "genome" ] && \
+    [ -f "$file_out_cnt" ] && [ -f "${file_out_pref}.table" ] && [ -f "${file_out_pref}.gff" ] && \
+    [ -f "$file_out_stamp" ] && \
+    [ "$(grep -v '^size ' "$file_out_stamp")" == "$run_stamp" ] && \
+    [ "$(sed -n 's/^size //p' "$file_out_stamp")" == "$(file_sizes "$file_out_cnt" "${file_out_pref}.table" "${file_out_pref}.gff")" ] && \
+    { [ "$blast_kept" -ne 1 ] || [ -z "$(blast_problem)" ]; }
+}
+
+# BLAST results are reused only for the same query, target and BLAST parameters.
+# All the targets are checked before anything is changed: a refused run changes nothing.
+if [ "$after_blast_flag" -eq 1 ]; then
+    for db_file in "${db_files[@]}"; do
+        target_setup "$db_file"
+        if results_ready; then
+            continue
+        fi
+        problem=$(blast_problem)
+        if [ -n "$problem" ]; then
+            pokaz_error "Error: ${blast_res} cannot be used: ${problem}. Rerun without -afterblast."
+            exit 1
+        fi
+    done
+fi
+
+# ---------------------------------------------
+# Run the pipeline
+
+for db_file in "${db_files[@]}"; do
+    target_setup "$db_file"
+
+    if results_ready; then
        pokaz_message "Counts for ${db_pref} have been estimated."
        continue
     fi
 
-    # ---------------------------------------------
-    # Check if the BLAST database exists for the current file
-    db_name="${db_pref}"  # Use consistent name
-    db_path_intermediate="${intermediate_dir}/${db_name}"
-    blast_res="${intermediate_dir}/${db_name}.blast.tmp"
-
-    # BLAST results are reused only for the same query, target and BLAST parameters.
-    # Checked before any output is removed: a refused run changes nothing.
-    if [ "$after_blast_flag" -eq 1 ]; then
-        if [ ! -f "${blast_res}" ]; then
-            pokaz_error "Blast results file not found: ${blast_res}"
-            exit 1
-        fi
-        if [ ! -f "${blast_res}.stamp" ]; then
-            pokaz_attention "The origin of ${blast_res} is unknown (made by an older version); it is used as is."
-        elif [ "$(cat "${blast_res}.stamp")" != "$blast_stamp" ]; then
-            pokaz_error "Error: ${blast_res} was obtained for another query, target or BLAST parameters. Rerun without -afterblast."
-            exit 1
-        fi
-    fi
-
     # Results of another query, target or parameters must not survive this run.
     # Only the outputs of the current mode: the other mode has its own files.
+    # (With -afterblast the BLAST results of all the targets are already checked.)
     if [ "$search_mode" == "genome" ]; then
         if [ -f "$file_out_cnt" ]; then
-            pokaz_attention "Counts for ${db_pref} were estimated for another query, target or parameters, or are incomplete; recomputing."
+            pokaz_attention "Old counts for ${db_pref} are removed: they may belong to another query, target or parameters, or be incomplete."
         fi
         rm -f "${file_out_pref}.cnt" "${file_out_pref}.table" "${file_out_pref}.gff" "$file_out_stamp"
     else
@@ -163,10 +244,10 @@ params gap=${gap_factor:-1} gapabs=${gap_abs:-20000}"
     if [ ! -f "${db_path_intermediate}.phr" ] && [ ! -f "${db_path_intermediate}.nhr" ]; then
         pokaz_stage "Creating database for $db_file..."
         makeblastdb -in "$db_file_full" -dbtype "$dbtype" -out "$db_path_intermediate" > /dev/null
-        echo "$target_stamp" > "$db_stamp"
+        stamp_write "$db_stamp" "$target_stamp"
     fi
 
-    # Use the existing BLAST results (checked above) or run BLAST
+    # Use the existing BLAST results (checked before the loop) or run BLAST
     if [ "$after_blast_flag" -ne 1 ]; then
         rm -f "${blast_res}.stamp"
         # Perform BLAST search
@@ -227,21 +308,24 @@ params gap=${gap_factor:-1} gapabs=${gap_abs:-20000}"
                 "${blast_extra[@]}" \
                 -num_threads "$cores"
         fi
-        echo "$blast_stamp" > "${blast_res}.stamp"
+        # Written last, with the size of the results: an interrupted run leaves no stamp
+        stamp_write "${blast_res}.stamp" "${blast_stamp}
+identity.min ${identity_min}
+size $(file_sizes "$blast_res")"
     fi
 
     # Check if the BLAST results file is empty
     if [ ! -s "${blast_res}" ]; then
         pokaz_message "Blast result is empty for ${db_file}"
-        if [ "$keep_blast_flag" -ne 1 ] && [ "$after_blast_flag" -ne 1 ]; then
+        if [ "$blast_kept" -ne 1 ] && [ "$after_blast_flag" -ne 1 ]; then
             rm -f "$blast_res" "${blast_res}.stamp" "$blast_res_pre" "${db_path_intermediate}".*
         fi
         continue
     fi
 
+    # BLAST only: the next target
     if [ "$stop_after_blast_flag" -eq 1 ]; then
-        pokaz_message "Simsearch was stopped after BLAST, but before the output file was created."
-        exit 0
+        continue
     fi
 
     # ---------------------------------------------
@@ -272,15 +356,16 @@ params gap=${gap_factor:-1} gapabs=${gap_abs:-20000}"
             --gapabs "${gap_abs:-20000}"
 
         # Written last: an interrupted run leaves no stamp and is redone
-        if [ -f "$file_out_cnt" ]; then
-            echo "$run_stamp" > "$file_out_stamp"
+        if [ -f "$file_out_cnt" ] && [ -f "${file_out_pref}.table" ] && [ -f "${file_out_pref}.gff" ]; then
+            stamp_write "$file_out_stamp" "${run_stamp}
+size $(file_sizes "$file_out_cnt" "${file_out_pref}.table" "${file_out_pref}.gff")"
         fi
 
         # pokaz_message "File with counts was generated: ${file_out_cnt}"
     fi
 
     # Remove the BLAST results and database if not needed
-    if [ "$keep_blast_flag" -ne 1 ] && [ "$after_blast_flag" -ne 1 ]; then
+    if [ "$blast_kept" -ne 1 ] && [ "$after_blast_flag" -ne 1 ]; then
         rm -f "$blast_res" "${blast_res}.stamp"
         rm -f "$blast_res_pre"
         rm -f "${db_path_intermediate}".*
@@ -288,8 +373,13 @@ params gap=${gap_factor:-1} gapabs=${gap_abs:-20000}"
 
 done
 
+if [ "$stop_after_blast_flag" -eq 1 ]; then
+    pokaz_message "Simsearch was stopped after BLAST, but before the output files were created."
+    exit 0
+fi
+
 # Remove the intermediate directory; rmdir keeps it if another run still uses it
-if [ "$keep_blast_flag" -ne 1 ] && [ "$after_blast_flag" -ne 1 ]; then
+if [ "$blast_kept" -ne 1 ] && [ "$after_blast_flag" -ne 1 ]; then
     rmdir "$intermediate_dir" 2>/dev/null || true
 fi
 
