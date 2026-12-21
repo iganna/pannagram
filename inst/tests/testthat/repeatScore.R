@@ -34,3 +34,18 @@ test_that("repeatScore and repeatScoreVec agree with the reference around 53 and
     expect_equal(repeatScoreVec(s, k), r)
   }
 })
+
+test_that("repeatScore: a sequence shorter than wsize scores 0 with a warning", {
+  expect_warning(r <- repeatScore("ACGT", 11), "shorter than wsize")
+  expect_equal(r, 0)
+  expect_warning(r <- repeatScore("", 11), "shorter than wsize")
+  expect_equal(r, 0)
+  expect_silent(repeatScore(strrep("A", 11), 11))
+})
+
+test_that("repeatScoreVec: short sequences score 0, one warning for all", {
+  s = c(strrep("ACGT", 10), "ACGT", "AC")
+  expect_warning(r <- repeatScoreVec(s, 11), "2 sequence\\(s\\) shorter than wsize")
+  expect_equal(r[2:3], c(0, 0))
+  expect_equal(r[1], repeatScoreRef(s[1], 11))
+})

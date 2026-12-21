@@ -1149,6 +1149,7 @@ saveWorkspace <- function(file.ws){
 #' @return A single numeric value representing the repeat score of the input string.
 #' This score is the ratio of the count of substrings appearing more than `dup.cutoff` 
 #' times to the total number of substrings generated.
+#' A sequence shorter than `wsize` has no full window: the score is 0, with a warning.
 #'
 #' @examples
 #' library(stringi)  # Ensure the stringi package is loaded
@@ -1161,14 +1162,10 @@ repeatScore <- function(s, wsize = 11, dup.cutoff = 2){
 
   n.wnd <- nchar(s) - wsize + 1
 
-  # ---- Tiny remainder (sequence shorter than wsize): exact original path ----
-  # Rarely hit (only the last, sub-wsize chunk of a chromosome). Kept identical
-  # to preserve the historical value produced by the degenerate index range.
+  # ---- Sequence shorter than wsize: no full window ----
   if(n.wnd < 1){
-    substrings <- unlist(stringi::stri_sub_all(s, 1:(nchar(s)-wsize+1), wsize -1 + 1:(nchar(s)-wsize+1)))
-    substrings = sort(substrings)
-    cnt = rle(substrings)$lengths
-    return(sum(cnt[cnt > dup.cutoff]) / length(substrings))
+    warning('Sequence is shorter than wsize: no full window, repeat score is 0')
+    return(0)
   }
 
   # ---- Fast path ----
@@ -1203,7 +1200,7 @@ repeatScore <- function(s, wsize = 11, dup.cutoff = 2){
 #' Vectorised equivalent of \code{sapply(s, repeatScore)}. Delegates to the
 #' compiled \code{repeatScoreVecCpp} (~8x faster on chromosome-scale input);
 #' results are byte-identical to \code{\link{repeatScore}}. Sequences shorter
-#' than \code{wsize} are recomputed with the exact R path. Falls back to the
+#' than \code{wsize} get 0, with one warning for all of them. Falls back to the
 #' pure-R loop if the compiled symbol is unavailable (e.g. an R-only install).
 #'
 #' @param s A character vector of sequences (the parts of a chromosome).
@@ -1221,9 +1218,12 @@ repeatScoreVec <- function(s, wsize = 11, dup.cutoff = 2){
   if(is.null(sc)){
     return(vapply(s, repeatScore, numeric(1), wsize, dup.cutoff, USE.NAMES = FALSE))
   }
-  # Sub-wsize parts return NA from C++ -> reproduce the exact R value.
+  # Sub-wsize parts return NA from C++: no full window, score 0
   sh <- which(nchar(s) < wsize)
-  if(length(sh)) sc[sh] <- vapply(s[sh], repeatScore, numeric(1), wsize, dup.cutoff, USE.NAMES = FALSE)
+  if(length(sh)){
+    warning(length(sh), ' sequence(s) shorter than wsize: no full window, repeat score is 0')
+    sc[sh] <- 0
+  }
   sc
 }
 
