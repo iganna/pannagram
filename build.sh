@@ -4,7 +4,7 @@
 # And populating it with links to R scripts with `@export`-s
 # Now documentation will be correctly generated
 mkdir R
-find inst -type f -name "*.R" -exec sh -c '
+find inst -path inst/old -prune -o -type f -name "*.R" -exec sh -c '
   for file; do
     if grep -q "@export" "$file"; then
       ln -sf "$(realpath "$file")" "R/$(basename "$file")"

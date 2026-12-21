@@ -31,7 +31,7 @@ invisible(suppressMessages(tryCatch(remove.packages('$PACKAGE_NAME'), error = fu
 Rscript -e "
 invisible(suppressMessages(tryCatch(devtools::clean_dll(), error = function(e) NULL)))
 "
-rm -fr $CONDA_PREFIX/lib/R/library/$PACKAGE_NAME # double take
+rm -fr -- "${CONDA_PREFIX:?}/lib/R/library/${PACKAGE_NAME:?}" # double take
 
 
 # Updating symlinks for R package exports
@@ -39,7 +39,7 @@ echo -e "[2] \033[34mUpdating symlinks for exported R functions\033[0m"
 rm -fr R/
 mkdir R
 
-find inst -type f -name "*.R" -exec sh -c '
+find inst -path inst/old -prune -o -type f -name "*.R" -exec sh -c '
   for file; do
     if grep -q "@export" "$file"; then
       ln -sf "$(realpath "$file")" "R/$(basename "$file")"

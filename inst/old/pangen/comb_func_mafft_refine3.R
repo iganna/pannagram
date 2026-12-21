@@ -75,7 +75,7 @@ alignTwoLong <- function(s1, s2, path.work, gap.mafft.max = 8000,
   # the decisions of --op 3 --ep 0.1 on cichlid loci.
   pairMx <- function(a, b){
     if(pair.aligner != 'dp') return(mafftPairMx(a, b))
-    pm = alignPairCpp(a, b, dp.score[1], dp.score[2], dp.score[3], dp.score[4], dp.score[5])
+    pm = pannagram:::alignPairCpp(a, b, dp.score[1], dp.score[2], dp.score[3], dp.score[4], dp.score[5])
     mx = matrix('-', nrow = 2, ncol = ncol(pm))
     mx[1, pm[1, ] != 0] = seq2nt(a)
     mx[2, pm[2, ] != 0] = seq2nt(b)
@@ -367,7 +367,6 @@ refineAlignment <- function(seqs.clean, path.work, gap.mafft.max = 8000, keep.po
 #' @param path.work String representing the working directory path where intermediate files will be stored.
 #' @param n.diff Integer specifying the maximum allowable gap between alignment blocks to be merged. Default is 5.
 #' @return A data frame with the alignment positions and lengths of the identified blocks.
-#' @export
 mafftAdd <- function(seq1, seq2, path.work, n.diff = 5, n.flank = 0){
   
   # Create a tablefile (so-called subMSAtable) for mafft 
@@ -471,7 +470,6 @@ mafftAdd <- function(seq1, seq2, path.work, n.diff = 5, n.flank = 0){
 #' @param path.work String representing the working directory path where intermediate files will be stored.
 #' @return A data frame containing BLAST alignment results with columns for sequence identifiers, 
 #' alignment positions, percentage identity, and alignment lengths.
-#' @export
 blastTwoSeqs <- function(s1, s2, path.work){
 
   if(is.null(names(s1))){
@@ -595,7 +593,6 @@ blastTwoSeqs2 <- function(s1, s2, path.work){
 #' Gaps in the alignment are represented as `'-'`.
 #'
 #' @return A symmetric matrix of pairwise distances between the sequences.
-#' @export
 #'
 calcDistAln <- function(seqs.mx) {
   
