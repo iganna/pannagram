@@ -95,6 +95,20 @@ loop.function <- function(s.comb, echo = T){
   
   # File with sequences
   file.seq = paste0(path.seq, 'seq_', s.comb, ref.suff, seq.suff,'.h5')
+  
+  # Outdated file with sequences: the alignment or chromosomes are newer, or accessions differ
+  if (file.exists(file.seq)){
+    q.chrs = strsplit(s.comb, '_')[[1]]
+    files.chr = paste0(path.chr, accessions, '_chr', ifelse(accessions == ref.name, q.chrs[2], q.chrs[1]), '.fasta')
+    files.src = c(file.comb, files.chr[file.exists(files.chr)])
+    tmp = h5ls(file.seq)
+    acc.exist = tmp$name[tmp$group == gr.accs.b]
+    if(any(file.mtime(files.src) > file.mtime(file.seq)) || (length(setdiff(acc.exist, accessions)) > 0)){
+      pokazAttention('Sequences are outdated, the file is rebuilt:', file.seq)
+      file.remove(file.seq)
+    }
+  }
+  
   if (!file.exists(file.seq)){
     h5createFile(file.seq)
     h5createGroup(file.seq, gr.accs.e)  

@@ -86,6 +86,13 @@ source(system.file("visualisation/panplot.R", package = "pannagram"))
 file.blocks = paste0(path.inter.msa, 'syn_blocks_', aln.type, ref.suff,'.rds')
 # pokaz(file.blocks)
 
+# Blocks are rebuilt, if any alignment is newer
+files.comb = paste0(path.features.msa, aln.pref, s.combinations, ref.suff,'.h5')
+if(file.exists(file.blocks) && any(file.mtime(files.comb) > file.mtime(file.blocks))){
+  pokazAttention('Blocks are outdated, the file is rebuilt:', file.blocks)
+  file.remove(file.blocks)
+}
+
 if(!file.exists(file.blocks)){
   df.all = c()
   for(s.comb in s.combinations){

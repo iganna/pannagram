@@ -142,9 +142,9 @@ for (s.comb in s.combinations) {
   rm(pos.diff.list)
   gc()
   
+  # No SNPs: the VCF-files are still rewritten (header only)
   if (length(pos) == 0) {
     pokaz("No SNPs were found..")
-    next
   }
   
   pokaz("Round 2: get diffs in common positions..")
@@ -266,8 +266,20 @@ for (s.comb in s.combinations) {
   pos.acc = pos.acc[pos]
   pos.acc[is.na(pos.acc)] = 0
   snp.val.acc = snp.val[pos.acc != 0, , drop = FALSE]
+  pos.acc = pos.acc[pos.acc != 0]
+  
+  # Reverse strand of the accession: alleles are complemented
+  idx.mins = pos.acc < 0
+  if(any(idx.mins)){
+    nts.compl = c(A = 'T', C = 'G', G = 'C', T = 'A')
+    tmp = snp.val.acc[idx.mins, , drop = FALSE]
+    idx.nt = tmp %in% names(nts.compl)
+    tmp[idx.nt] = nts.compl[tmp[idx.nt]]
+    snp.val.acc[idx.mins, ] = tmp
+    rm(tmp, idx.nt)
+  }
   snp.ref.acc = snp.val.acc[, acc]
-  pos.acc = abs(pos.acc[pos.acc != 0])
+  pos.acc = abs(pos.acc)
   
   # Sort positions
   ord = order(pos.acc)

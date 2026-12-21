@@ -785,48 +785,38 @@ saveVCF2 <- function(snp.val, snp.pos, chr.name, file.vcf, append=F, snp.ref=NUL
   genotypes[is.na(snp.val)] <- "./."
   
   # ---- ALT column for VCF ----
-  alt <- apply(alleles[, c("ALT1", "ALT2", "ALT3"), drop = FALSE], 1, function(x) {
-    x <- x[x != ""]
-    if (length(x) == 0) "." else paste(x, collapse = ",")
-  })
+  # Vectorised: apply() by rows is slow for millions of SNPs
+  alt <- alleles[, "ALT1"]
+  for (s.alt in c("ALT2", "ALT3")) {
+    idx <- alleles[, s.alt] != ""
+    alt[idx] <- ifelse(alt[idx] == "", alleles[idx, s.alt], paste(alt[idx], alleles[idx, s.alt], sep = ","))
+  }
+  alt[alt == ""] <- "."
   }
   
-  # ---- Build full VCF table ----
-  vcf <- data.frame(
-    CHROM  = rep(chr.name, nrow(snp.val)),
-    POS    = snp.pos,
-    ID     = ".",
-    REF    = alleles[, "REF"],
-    ALT    = alt,
-    QUAL   = ".",
-    FILTER = "PASS",
-    INFO   = ".",
-    FORMAT = "GT",
-    genotypes,
-    check.names = FALSE,
-    stringsAsFactors = FALSE
-  )
-  colnames(vcf)[1] <- "#CHROM"
-  
+  # ---- Lines of the VCF table ----
+  # Positions are written without the scientific notation: write.table() gave 7e+06
+  # Lines are pasted directly: write.table() of a data.frame is slow for millions of SNPs
+  vcf.lines <- paste(chr.name, format(snp.pos, scientific = FALSE, trim = TRUE), ".",
+                     alleles[, "REF"], alt, ".", "PASS", ".", "GT", sep = "\t")
+  for (j in seq_len(ncol(genotypes))) {
+    vcf.lines <- paste(vcf.lines, genotypes[, j], sep = "\t")
+  }
+
   # ---- Open file connection ----
   mode <- if (append) "at" else "wt"
   file.vcf.conn <- file(file.vcf, open = mode)
-  
+
   # ---- Write VCF header only for new file ----
   if (!append) {
     cat("##fileformat=VCFv4.2\n", file = file.vcf.conn)
     cat('##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n',
         file = file.vcf.conn)
+    cat(paste(c("#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT",
+                colnames(snp.val)), collapse = "\t"), "\n", file = file.vcf.conn, sep = "")
   }
-  
-  write.table(
-    vcf,
-    file = file.vcf.conn,
-    sep = "\t",
-    quote = FALSE,
-    row.names = FALSE,
-    col.names = !append
-  )
+
+  writeLines(vcf.lines, file.vcf.conn)
   
   # ---- Close file connection ----
   close(file.vcf.conn)
