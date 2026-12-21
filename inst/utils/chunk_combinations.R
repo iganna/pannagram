@@ -20,11 +20,12 @@ if(ref.name != ""){
   ref.suff = paste0('_', ref.name)
   
   pokaz('Reference:', ref.name)
-  s.combinations <- s.combinations[grep(ref.suff, s.combinations)]
+  # Exact suffix: references R and R2 should not be mixed
+  s.combinations <- s.combinations[endsWith(s.combinations, ref.suff)]
+  s.combinations = substr(s.combinations, 1, nchar(s.combinations) - nchar(ref.suff))
+  s.combinations <- s.combinations[grepl("^[0-9]+_[0-9]+$", s.combinations)]
   
   if (!length(s.combinations)) stop(paste("No .h5 files matching", ref.suff, "suffix found."))
-  
-  s.combinations = gsub(ref.suff, "", s.combinations)
 } else {
   ref.suff = ''
   s.combinations <- s.combinations[grepl("^[0-9]+_[0-9]+$", s.combinations)]

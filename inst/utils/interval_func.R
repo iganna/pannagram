@@ -263,7 +263,15 @@ h5IvlWrite <- function(file, acc, ivl, len.pan, gr = "accs/"){
 #' @param gr Group prefix of the dataset.
 #' @export
 h5IvlRead <- function(file, acc, gr = "accs/"){
-  m <- rhdf5::h5read(file, paste0(gr, acc))
+  ivlFromH5Matrix(rhdf5::h5read(file, paste0(gr, acc)), paste0(gr, acc))
+}
+
+# Interval table from the n x 5 matrix of a dataset (the sentinel row with len == 0 is dropped)
+ivlFromH5Matrix <- function(m, s.name = 'Dataset'){
+  if((length(dim(m)) != 2) || (ncol(m) != 5)){
+    stop(s.name, ' is not an interval table (n x 5): its dimensions are ',
+         paste(if(is.null(dim(m))) length(m) else dim(m), collapse = ' x '))
+  }
   ivl <- data.frame(pan.beg = as.integer(m[, 1]), acc.beg = as.integer(m[, 2]),
                     len = as.integer(m[, 3]), delta = as.integer(m[, 4]),
                     block = as.integer(m[, 5]))
@@ -283,7 +291,7 @@ h5IvlRead <- function(file, acc, gr = "accs/"){
 #' @export
 h5IvlReadAny <- function(file, acc, gr = "accs/"){
   m <- rhdf5::h5read(file, paste0(gr, acc))
-  if(length(dim(m)) == 2) return(h5IvlRead(file, acc, gr = gr))
+  if(length(dim(m)) >= 2) return(ivlFromH5Matrix(m, paste0(gr, acc)))
   v <- as.vector(m)
   v[is.na(v)] <- 0
   ivlFromVec(v, blocks = FALSE)

@@ -186,7 +186,8 @@ for(s.comb in s.combinations){
   file.comb <- paste0(path.features.msa, aln.pref, s.comb, ref.suff, '.h5')
   accs.comb <- h5AccNames(file.comb)
   ivl.list <- list()
-  for(acc in accs.comb) ivl.list[[acc]] <- annoIvlPrep(h5IvlRead(file.comb, acc))
+  # either format: the interval tables of pannagram_n or the vectors of pannagram
+  for(acc in accs.comb) ivl.list[[acc]] <- annoIvlPrep(h5IvlReadAny(file.comb, acc))
 
   # ---- Genes -> pangenome ----
   roots <- list()
