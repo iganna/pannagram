@@ -22,6 +22,10 @@ option_list <- list(
   
   make_option(c("--ref"),            type = "character", default = NULL, help = "Name of the reference genome"),
   
+  make_option(c("--corr.best"),      type = "numeric",   default = 0.15, help = "Minimal coverage of a reference chromosome, share of the coverage by the best accession chromosome"),
+  make_option(c("--corr.level"),     type = "numeric",   default = 0.05, help = "Minimal coverage of a reference chromosome, share of the typical coverage in the pair of genomes"),
+  make_option(c("--min.conc"),       type = "numeric",   default = 0.6,  help = "Minimal concentration of correspondences between chromosomes; lower - genomes are too different"),
+  
   make_option(c("--cores"),          type = "integer",   default = 1,    help = "Number of cores to use for parallel processing"),
   make_option(c("--path.log"),       type = "character", default = NULL, help = "Path for log files"),
   make_option(c("--log.level"),      type = "character", default = NULL, help = "Level of log to be shown on the screen")
@@ -78,9 +82,13 @@ pokaz('Accessions:', accessions)
 file.ref.len = paste0(path.chr, ref, '_chr_len.txt', collapse = '')
 if(!file.exists(file.ref.len)) stop('File', file.ref.len, 'does not exist.')
 ref.len = read.table(file.ref.len, header = 1)
-min.overlap = 0.01
-min.overlap = 0.001
 min.overlap.fragment = 0.01
+
+# Correspondence of chromosomes
+corr.best = opt$corr.best
+corr.level = opt$corr.level
+min.conc = opt$min.conc
+min.len.chr = 1e6   # shorter reference chromosomes do not define the typical coverage and the concentration
 
 
 # ---- Per-accession processing (each accession is an independent task) ----
@@ -109,34 +117,39 @@ process.acc <- function(acc){
   
   pokaz("Correspondence to genome", ref, "(reference)...")
   
+  # Coverage of reference chromosomes by accession chromosomes
+  p.cover = matrix(0, nrow = n.ref, ncol = n.acc)
+  for(i.chr.ref in 1:n.ref){
+    for(i.chr.acc in 1:n.acc){
+      file.aln = paste0(path.aln, acc, '_', i.chr.acc, '_', i.chr.ref, '_maj.rds')
+      if(!file.exists(file.aln)) next
+      x = readRDS(file.aln)
+      p.cover[i.chr.ref, i.chr.acc] = lenUnion(x$V4, x$V5) / ref.len$len[i.chr.ref]
+    }
+  }
+  
+  # Chromosomes are reshuffled or correspond one-to-many: no rearrangement
+  conc = corrConcentration(p.cover, ref.len$len[1:n.ref], acc.len$len[1:n.acc], min.len = min.len.chr)
+  pokaz('Concentration of correspondences between chromosomes:', round(conc, 2))
+  if(conc < min.conc){
+    stop(paste0('Genomes ', acc, ' and ', ref, ' are too different: concentration of correspondences between chromosomes ',
+                round(conc, 2), ' < ', min.conc, '. Chromosomes are reshuffled or correspond one-to-many, they cannot be rearranged.'))
+  }
+  
+  corr.keep = corrKeep(p.cover, ref.len$len[1:n.ref], alpha = corr.best, beta = corr.level, min.len = min.len.chr)
+  
+  
   # if(acc == "GCA_016808245.1"){
   #   save(list = ls(), file = "tmp_workspace_acc.RData")
   # }
   corresp.pure = c()
   corresp.combined = c()
   for(i.chr.ref in 1:n.ref){
-    x.all = c()
     i.chr.ref.len = ref.len$len[i.chr.ref]
     min.len = min(round(i.chr.ref.len * min.overlap.fragment), 10000)
     
-    for(i.chr.acc in 1:n.acc){
-      file.aln = paste0(path.aln, acc, '_', i.chr.acc, '_', i.chr.ref, '_maj.rds')
-      if(!file.exists(file.aln)) next
-      # pokaz(i.chr.ref, i.chr.acc)
-      
-      x = readRDS(file.aln)
-      x$i.chr.acc = i.chr.acc
-      x$dir = (x$V4 > x$V5) * 1
-      x = glueZero(x)
-      
-      p = sum(abs(x$V5 - x$V4) + 1) / i.chr.ref.len
-      # pokaz(i.chr.ref, i.chr.acc, p)x
-      if(p < min.overlap) next
-      x.all = rbind(x.all, x)
-      # mx.coverage[i.chr.ref, i.chr.acc] = sum(abs(x$V3 - x$V2) + 1)
-    }
-    i.chr.corresp = unique(x.all$i.chr.acc)
-    if(is.null(i.chr.corresp)){
+    i.chr.corresp = which(corr.keep[i.chr.ref,])
+    if(length(i.chr.corresp) == 0){
       pokaz('No correspondence for', i.chr.ref)
       next
     }

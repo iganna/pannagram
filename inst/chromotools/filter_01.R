@@ -73,6 +73,9 @@ if(!is.null(words.keep)){
 
 # Create folders for the alignment results
 if(!dir.exists(path.filtered)) dir.create(path.filtered)
+if(normalizePath(path.genomes) == normalizePath(path.filtered)){
+  stop('Folder with filtered genomes should differ from the folder with genomes')
+}
 
 query.types <- c('fasta', 'fna', 'fa', 'fas')
 
@@ -82,8 +85,8 @@ query.types <- c('fasta', 'fna', 'fa', 'fas')
 files <- list.files(path.genomes, pattern = paste0("\\.(", paste(query.types, collapse = "|"), ")$"), full.names = F, ignore.case = TRUE)
 # print(files)
 
-df.names.removed = c()
-df.names.remained = c()
+df.names.removed = data.frame(genome = character(0), names = character(0))
+df.names.remained = data.frame(genome = character(0), names = character(0))
 chr.cnt = c()
 for(f in files){
   
@@ -138,6 +141,8 @@ for(f in files){
     writeFasta(genome[names.chr], paste0(path.filtered, f))
   } else {
     pokazAttention("Genome", f, "does not have chromosomes remained.")
+    # Remove the result of a previous run
+    if(file.exists(paste0(path.filtered, f))) file.remove(paste0(path.filtered, f))
   }
   
   chr.cnt = rbind(chr.cnt, 
@@ -145,12 +150,8 @@ for(f in files){
   
 }
 
-if(!is.null(df.names.removed)){
-  write.table(df.names.removed, paste0(path.filtered, 'chr_names_removed.txt'), row.names = F, col.names = T, quote = F)  
-}
-if(!is.null(df.names.remained)){
-  write.table(df.names.remained, paste0(path.filtered, 'chr_names_remained.txt'), row.names = F, col.names = T, quote = F)  
-}
+write.table(df.names.removed, paste0(path.filtered, 'chr_names_removed.txt'), row.names = F, col.names = T, quote = F)  
+write.table(df.names.remained, paste0(path.filtered, 'chr_names_remained.txt'), row.names = F, col.names = T, quote = F)  
 
 write.table(chr.cnt, paste0(path.filtered, 'chr_counts.txt'), row.names = F, col.names = T, quote = F)  
 

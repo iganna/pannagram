@@ -145,3 +145,77 @@ findBestChromosome <- function(pos,
 
   return(df.all)
 }
+
+
+#' Total Length of the Union of Intervals
+#'
+#' @param beg Numeric vector with starts of intervals (the order of beg and end can be reversed).
+#' @param end Numeric vector with ends of intervals.
+#' @return Number of bases covered by at least one interval.
+lenUnion <- function(beg, end){
+  if(length(beg) == 0) return(0)
+  lo = pmin(beg, end)
+  hi = pmax(beg, end)
+  o = order(lo)
+  lo = lo[o]
+  hi = cummax(hi[o])
+  # A new block starts where the interval begins after everything before it
+  block.new = c(TRUE, lo[-1] > hi[-length(hi)])
+  id = cumsum(block.new)
+  sum(tapply(hi, id, max) - tapply(lo, id, min) + 1)
+}
+
+
+#' Correspondence of Chromosomes by Their Coverage
+#'
+#' An accession chromosome corresponds to a reference chromosome, if it covers
+#' at least \code{alpha} of the coverage by the best accession chromosome,
+#' and at least \code{beta} of the typical coverage in the pair of genomes
+#' (median of the best coverages; a reference chromosome without a pair gets no correspondence by noise).
+#'
+#' @param p.cover Numeric matrix, reference x accession chromosomes: share of the reference chromosome covered by the accession chromosome.
+#' @param ref.len Numeric vector with lengths of the reference chromosomes.
+#' @param alpha Numeric, minimal share of the coverage by the best chromosome.
+#' @param beta Numeric, minimal share of the typical coverage in the pair of genomes.
+#' @param min.len Numeric, shorter reference chromosomes do not define the typical coverage.
+#' @return Logical matrix of the same size as \code{p.cover}.
+corrKeep <- function(p.cover, ref.len, alpha = 0.15, beta = 0.05, min.len = 1e6){
+  best = apply(p.cover, 1, max)
+  idx.long = ref.len >= min.len
+  if(!any(idx.long)) idx.long[] = TRUE
+  level = median(best[idx.long])
+  (p.cover > 0) & (p.cover >= alpha * best) & (p.cover >= beta * level)
+}
+
+
+#' Concentration of Correspondences Between Chromosomes
+#'
+#' For every reference chromosome: the total variation distance between the shares of
+#' its aligned length in accession chromosomes and the random placement (proportional
+#' to the lengths of accession chromosomes), normalised by its maximum for the top chromosome.
+#' Averaged with weights by the aligned length.
+#' 1 - every reference chromosome corresponds to one accession chromosome, 0 - random placement.
+#' Low values: chromosomes are reshuffled or correspond one-to-many (e.g., polyploidy).
+#'
+#' @param p.cover Numeric matrix, reference x accession chromosomes: share of the reference chromosome covered by the accession chromosome.
+#' @param ref.len Numeric vector with lengths of the reference chromosomes.
+#' @param acc.len Numeric vector with lengths of the accession chromosomes.
+#' @param min.len Numeric, shorter reference chromosomes are not used.
+#' @return Numeric value from 0 to 1.
+corrConcentration <- function(p.cover, ref.len, acc.len, min.len = 1e6){
+  if(length(acc.len) == 1) return(1)
+  q = acc.len / sum(acc.len)
+  idx.ref = which(ref.len >= min.len)
+  if(length(idx.ref) == 0) idx.ref = seq_along(ref.len)
+  tv = c()
+  w = c()
+  for(i in idx.ref){
+    a = p.cover[i,] * ref.len[i]
+    if(sum(a) == 0) next
+    s = a / sum(a)
+    tv = c(tv, sum(pmax(0, s - q)) / (1 - q[which.max(s)]))
+    w = c(w, sum(a))
+  }
+  if(length(w) == 0) return(0)
+  sum(tv * w) / sum(w)
+}

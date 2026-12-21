@@ -76,6 +76,9 @@ pokaz('Accessions:', accessions)
 files.corresp = paste0(path.processed, 'corresp_', accessions, '_to_', ref, '.rds')
 if(any(!file.exists(files.corresp))){
   pokazAttention('No correspondence file, accessions are not rearranged:', accessions[!file.exists(files.corresp)])
+  # Genomes from a previous run should not stay
+  files.prev = paste0(path.processed, accessions[!file.exists(files.corresp)], '.fasta')
+  file.remove(files.prev[file.exists(files.prev)])
   accessions = accessions[file.exists(files.corresp)]
   if(length(accessions) == 0) stop('No accessions with correspondence to the reference')
 }
@@ -185,8 +188,12 @@ build.acc.genome <- function(acc, path.chr, parallel.chr = F){
 process.acc.02 <- function(acc, parallel.chr = F){
   pokaz('Accession', acc)
   genome.ref = build.acc.genome(acc, path.chr, parallel.chr = parallel.chr)
-  if(is.null(genome.ref)) return(invisible(NULL))
-  writeFasta(genome.ref, paste0(path.processed, acc, '.fasta'))
+  file.out = paste0(path.processed, acc, '.fasta')
+  if(is.null(genome.ref)){
+    if(file.exists(file.out)) file.remove(file.out)
+    return(invisible(NULL))
+  }
+  writeFasta(genome.ref, file.out)
   return(invisible(NULL))
 }
 
