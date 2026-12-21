@@ -1,4 +1,4 @@
-# Align extra-long fragments with the step-16 aligner (refineAlignment).
+# Align extra-long fragments with Boundary D (inst/msa_heuristics), as comb_07 does.
 # INTERVAL version (pannagram_n): comb_11_n gives the group as intervals
 # (<id>_group_ivl.txt) and ungapped sequences (<id>_group.fasta); the result for
 # comb_13_n is saved as interval tables (ivl.new) in the break coordinates.
@@ -10,10 +10,9 @@
 # What changes: instead of adding the accessions' break sequences to the consensus ONE
 # BY ONE (each add = one mafftAdd or one makeblastdb+blastn, plus a full cbind of the
 # growing matrices), every accession's own sequence across the break window is assembled
-# once and the whole locus goes through refineAlignment() - the same clustering +
-# alignTwoLong/chainHsps merge that comb_08 (step 16) uses on bad-MAFFT loci. That
-# removes the 15 kb fork, the per-accession BLAST, the order dependence and the
-# quadratic bookkeeping.
+# once and the whole locus goes through one run of Boundary D (heuristicsAlign), the
+# aligner of the long loci in comb_07. That removes the 15 kb fork, the per-accession
+# BLAST, the order dependence and the quadratic bookkeeping, and MAFFT is not needed.
 #
 # Operational fixes ported from comb_08_mafft2.R:
 #   - largest loci first (a big break starting last would hold one core to the end)
@@ -36,7 +35,7 @@ suppressMessages({
 source(system.file("utils/utils.R", package = "pannagram"))
 source(system.file("pangen/comb_func.R", package = "pannagram"))
 source(system.file("pangen/synteny_func.R", package = "pannagram"))
-source(system.file("pangen/comb_func_mafft_refine2.R", package = "pannagram"))
+source(system.file("msa_heuristics/adapter.R", package = "pannagram"))
 source(system.file("utils/interval_func.R", package = "pannagram"))
 
 # ***********************************************************************
@@ -52,8 +51,9 @@ option_list = list(
   make_option(c("--path.log"),         type = "character", default = NULL, help = "Path for log files"),
   make_option(c("--log.level"),        type = "character", default = NULL, help = "Level of log to be shown on the screen"),
   make_option(c("--aln.type.in"),      type = "character", default = NULL, help = "Alignment type"),
-  make_option(c("--path.work"),        type = "character", default = NULL, help = "scratch dir for mafft/blast (default: <path.extra>/tmp/)"),
-  make_option(c("--max.total.bp"),     type = "double",    default = 3.5e6, help = "skip a break whose total input exceeds this")
+  make_option(c("--path.work"),        type = "character", default = NULL, help = "scratch dir for the aligner exchange files (default: <path.extra>/tmp/)"),
+  make_option(c("--max.total.bp"),     type = "double",    default = 3.5e6, help = "skip a break whose total input exceeds this"),
+  make_option(c("--extra.aligner"),    type = "character", default = "D",   help = "aligner of the breaks: D (Boundary D) or Dplus (D and one pass of D+)")
 );
 
 opt_parser = OptionParser(option_list=option_list);
@@ -82,7 +82,7 @@ if(!dir.exists(path.cons)) stop('Consensus folder does not exist')
 if (!is.null(opt$path.chromosomes)) path.chromosomes <- opt$path.chromosomes
 if (!is.null(opt$path.extra)) path.extra <- opt$path.extra
 
-# Scratch for mafft/blast. Kept separate from path.extra so it can be put on a local
+# Scratch for the aligner. Kept separate from path.extra so it can be put on a local
 # disk: this step creates and removes a few files per merge, and on GPFS that metadata
 # traffic - not the alignment - is what the step spends its time on.
 path.work = if(is.null(opt$path.work)) paste0(path.extra, 'tmp/') else opt$path.work
@@ -90,6 +90,10 @@ if(!endsWith(path.work, '/')) path.work = paste0(path.work, '/')
 if (!dir.exists(path.work)) dir.create(path.work, recursive = TRUE)
 
 max.total.bp = opt$max.total.bp
+
+extra.aligner = opt$extra.aligner
+if(!(extra.aligner %in% c('D', 'Dplus'))) stop(paste('Unknown extra aligner:', extra.aligner))
+pokaz('Aligner', extra.aligner, file=file.log.main, echo=echo.main)
 file.skip = paste0(path.log, 'skipped.tsv')
 
 # **************************************************************************
@@ -180,6 +184,8 @@ pokaz('Breaks to align:', length(tasks), file=file.log.main, echo=echo.main)
 
 loop.function <- function(task, echo.loop=T){
 
+  t.task = proc.time()
+  stats = NULL
   item.id    <- task$item.id
   pos.b      <- task$pos.b
   pos.e      <- task$pos.e
@@ -286,10 +292,17 @@ loop.function <- function(task, echo.loop=T){
       if(length(f.tmp) > 0) unlink(file.path(path.work, f.tmp))
     }, add = TRUE)
 
-    res = refineAlignment(seqs, path.work.pref, keep.pos = TRUE)
-    aln.mx = res$aln[[length(res$aln)]]
-    pos.mx = res$pos[[length(res$pos)]]
-    rm(res)
+    # Boundary D (or D+); the bases of a row are numbered 1..L in its non-gap columns
+    rows = heuristicsAlign(seqs, file.work = paste0(path.work.pref, 'heur.txt'), mode = extra.aligner)
+    stats = attr(rows, 'stats')
+    aln.mx = do.call(rbind, strsplit(rows, ''))
+    rownames(aln.mx) = names(rows)
+    pos.mx = matrix(0, nrow = nrow(aln.mx), ncol = ncol(aln.mx), dimnames = dimnames(aln.mx))
+    for(acc in rownames(aln.mx)){
+      is.base = aln.mx[acc, ] != '-'
+      pos.mx[acc, is.base] = seq_len(sum(is.base))
+    }
+    rm(rows)
   }
 
   if(!setequal(rownames(aln.mx), names(seqs))) stop('Aligner lost a sequence')
@@ -305,10 +318,9 @@ loop.function <- function(task, echo.loop=T){
     pp = pos.mx[acc, ]
     nzc = which(pp != 0)
     idx.new[acc, nzc] = own.list[[acc]][pp[nzc]]
-    # Every base of the input must come back exactly once, and with the same own
-    # coordinate: comb_13 checks uniqueness genome-wide and would only fail much later.
-    got = sort(abs(idx.new[acc, nzc])); want = sort(abs(own.list[[acc]]))
-    if(length(got) != length(want) || any(got != want)){
+    # Every base of the input must come back exactly once, in its order and with the
+    # same own coordinate: comb_13 checks uniqueness genome-wide and would only fail much later.
+    if(!identical(as.numeric(idx.new[acc, nzc]), as.numeric(own.list[[acc]]))){
       stop(paste('Positions of', acc, 'were not preserved'))
     }
   }
@@ -348,9 +360,18 @@ loop.function <- function(task, echo.loop=T){
   save(list = c("ivl.new", "msa.new"), file = file.br.out)
 
   mem = gc(reset = TRUE)
-  pokaz('break', item.id, 'n.seq', length(seqs), 'in.bp', total.bp,
+  pokaz('break', item.id, 'mode', extra.aligner, 'n.seq', length(seqs), 'in.bp', total.bp,
         'cols', len.aln, 'mem.peak.mb', round(sum(mem[, 6])),
+        't.task', round((proc.time() - t.task)[['elapsed']], 3),
         file=file.log.loop, echo=echo.loop)
+  if(!is.null(stats)){
+    pokaz('break', item.id, 'dplus.version', stats$dplus_version, 'n.unique', stats$n_unique,
+          'width.d', stats$width_d, 'width.dplus', stats$width_dplus,
+          'q.before', stats$q_before, 'q.after', stats$q_after, 'changes', stats$dplus_changes,
+          't.a', round(stats$t_a, 3), 't.refine', round(stats$t_refine, 3),
+          't.dplus', round(stats$t_dplus, 3), 'impl', stats$impl,
+          file=file.log.loop, echo=echo.loop)
+  }
 
   markDone(item.id, file=file.log.loop, echo=echo.loop)
   return(NULL)
@@ -376,9 +397,18 @@ runTask <- function(task){
   })
 }
 
+# The aligner must work in the chosen mode in every R process (an installation
+# without msa_heuristics or without D+ fails here, not on every break)
+probeAligner <- function(mode){
+  rows = heuristicsAlign(c(a = 'ACGTACGT', b = 'ACGACGT'), file.work = tempfile(), mode = mode)
+  if(mode == 'Dplus' && is.null(attr(rows, 'stats'))) stop('No D+ in msa_heuristics')
+  TRUE
+}
+
 if(length(tasks) == 0){
   res = list()
 } else if(num.cores == 1){
+  probeAligner(extra.aligner)
   res = lapply(tasks, runTask)
 } else {
   n.use = min(num.cores, length(tasks))
@@ -387,6 +417,8 @@ if(length(tasks) == 0){
   parallel::clusterApply(myCluster, seq_len(n.use),
                          function(i) assign('.worker.id', i, envir = .GlobalEnv))
   parallel::clusterEvalQ(myCluster, source(system.file("utils/interval_func.R", package = "pannagram")))
+  parallel::clusterEvalQ(myCluster, source(system.file("msa_heuristics/adapter.R", package = "pannagram")))
+  parallel::clusterCall(myCluster, probeAligner, extra.aligner)
 
   res = foreach(task = tasks,
                 .packages=c('rhdf5', 'crayon', 'igraph', 'pannagram', 'R.utils'))  %dopar% {

@@ -92,8 +92,14 @@ PARAMETERS EXPLAINED:
         -no_plot                    Flag to skip the synteny plotting step (step numbering is preserved);
         -keep_inter                 Flag to keep intermediate files, which are removed by default;
         -no_trans                   pannagram_n: skip the translocation check (trans_*.h5);
-        -fastga                     pannagram_n: FastGA on whole genomes instead of BLAST of parts,
+        -fastga                     pannagram_n: FastGA on whole genomes (default),
                                     -part_len and -word_size are not used; gaps stay with BLAST;
+                                    FastGA must be in PATH or in the folder \$FASTGA_BIN;
+        -blast                      pannagram_n: BLAST of parts instead of FastGA;
+                                    a running project keeps its aligner, a change needs another -path_project;
+        -extra_aligner D|Dplus      pannagram_n: aligner of the extra long fragments (both comb_12):
+                                    D - Boundary D (default), Dplus - D and one pass of D+;
+                                    a change recomputes the extra stages from comb_12_extra1;
         -purge_repeats              Flag for filtering of repeats (default is no filtering);
         -p_ident P_IDENT            Percentage identity threshold (default: 85);
         -part_len PART_LEN          Fragments to which each chromosome should be cut (default value: 1000).
