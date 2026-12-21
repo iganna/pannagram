@@ -74,6 +74,21 @@ flag.plot = opt$flag.plot
 flag.save.plot = F
 i.plot = 1
 
+# Max graph size for plotting: ggnet2 builds a dense N x N adjacency matrix
+max.plot.nodes = 10000L
+max.plot.edges = 100000L
+
+canPlotGraph <- function(edges, name = ''){
+  n.nodes = length(unique(c(edges[,1], edges[,2])))
+  n.edges = nrow(edges)
+  if((n.nodes > max.plot.nodes) || (n.edges > max.plot.edges)){
+    pokazAttention('Graph', name, 'has', n.nodes, 'nodes and', n.edges, 'edges',
+                   '(max', max.plot.nodes, 'nodes and', max.plot.edges, 'edges). Plot is skipped.')
+    return(FALSE)
+  }
+  return(TRUE)
+}
+
 # Echo
 show.echo = T
 
@@ -100,7 +115,7 @@ nestedness = filterNestedness(nestedness,
 
 edges.init = getGraphFromNestedness(nestedness, cov.cutoff = cov.cutoff)
 
-if(flag.plot && (nrow(edges.init) > 0)){
+if(flag.plot && (nrow(edges.init) > 0) && canPlotGraph(edges.init, 'init')){
 # if(F){
   g <- network(edges.init, matrix.type = "edgelist", ignore.eval = FALSE, directed = TRUE)
   g.names = network.vertex.names(g)
@@ -139,9 +154,9 @@ if(nrow(edges.major) == 0){
   quit(save = "no")
 }
 
-if(flag.plot){
+if(flag.plot && canPlotGraph(edges.major, 'no_singletons')){
   suppressMessages(suppressWarnings({
-    
+
     g <- network(edges.major, matrix.type = "edgelist", ignore.eval = FALSE, directed = TRUE)
     
     set.seed(seed.value)
@@ -177,7 +192,7 @@ if(flag.plot){
   graph.compact = getGraphCompact(edges.major)
   edges.compact = graph.compact$edges
   
-  if(nrow(edges.compact) > 0){
+  if((nrow(edges.compact) > 0) && canPlotGraph(edges.compact, 'compact')){
     
     
     suppressMessages(suppressWarnings({
@@ -223,7 +238,7 @@ if(flag.plot){
   graph.compact = getGraphCompact(edges.no.shortcut)
   edges.compact = graph.compact$edges
   
-  if(nrow(edges.compact) > 0){
+  if((nrow(edges.compact) > 0) && canPlotGraph(edges.compact, 'compact_no_shortcut')){
     
     suppressMessages(suppressWarnings({
       
@@ -265,7 +280,7 @@ if(flag.plot){
   graph.compact = getGraphCompact(edges.no.dominant)
   edges.compact = graph.compact$edges
   
-  if(nrow(edges.compact) > 0){
+  if((nrow(edges.compact) > 0) && canPlotGraph(edges.compact, 'compact_no_dominant')){
     
     suppressMessages(suppressWarnings({
       
@@ -309,7 +324,7 @@ if(flag.plot){
   graph.compact = getGraphCompact(edges.major.no.forks)
   edges.compact = graph.compact$edges
   
-  if(nrow(edges.compact) > 0){
+  if((nrow(edges.compact) > 0) && canPlotGraph(edges.compact, 'compact_no_repeats')){
     
     suppressMessages(suppressWarnings({
       
@@ -355,7 +370,7 @@ if(flag.plot){
   graph.compact = getGraphCompact(edges.major.no.umbrella)
   edges.compact = graph.compact$edges
   
-  if(nrow(edges.compact) > 0){
+  if((nrow(edges.compact) > 0) && canPlotGraph(edges.compact, 'compact_no_umbrella')){
     
     suppressMessages(suppressWarnings({
       
@@ -440,7 +455,7 @@ saveRDS(edges.solved,
 write.table(edges.solved, 
             paste0(path.sv, 'edges_families_',suff.cutoffs,'.txt'), quote = F, sep = '\t', row.names = F, col.names = F)
 
-if(!flag.plot){
+if(!flag.plot || !canPlotGraph(edges.solved, 'families')){
   quit(save = "no", status = 0)
 }
 

@@ -1439,6 +1439,29 @@ normalizeCovCutoff <- function(cov.cutoff) {
   return(cov.cutoff)
 }
 
+#' Read the Graph of One Family
+#'
+#' This function reads the piece of the nestedness table of one family,
+#' written by `sv_03b_family_graphs.R` into `graphs_<sim>_<cov>/`.
+#'
+#' @param path.graphs Directory with the pieces, `graphs_<sim>_<cov>/`.
+#' @param fam ID of the family.
+#'
+#' @return A data frame of the nestedness table of the family, or NULL if there is no piece.
+#'
+#' @author Anna A. Igolkina
+#' @export
+readFamilyGraph <- function(path.graphs, fam){
+
+  file.g = file.path(path.graphs, paste0('fam_', fam, '.txt'))
+  if(!file.exists(file.g)) return(NULL)
+
+  # Names of SVs contain "|", the separator is given explicitly
+  g = utils::read.table(file.g, sep = '\t', header = TRUE,
+                        stringsAsFactors = FALSE, quote = '', comment.char = '')
+  return(g)
+}
+
 #' Bring the sequences of a component to one strand
 #'
 #' @param seqs.names.comp Names of the members of the component.
@@ -1470,11 +1493,8 @@ getComponentSequences <- function(seqs.names.comp,
     if(is.null(path.graphs) || is.null(family)){
       stop('Either nestedness, or path.graphs together with family, should be provided')
     }
-    file.nest = file.path(path.graphs, paste0('fam_', family, '.txt'))
-    if(!file.exists(file.nest)) stop(paste0('No piece of the nestedness table: ', file.nest))
-    # the names of the SVs contain "|", so the separator is given explicitly
-    nestedness = utils::read.table(file.nest, sep = '\t', header = TRUE,
-                                   stringsAsFactors = FALSE, quote = '', comment.char = '')
+    nestedness = readFamilyGraph(path.graphs, family)
+    if(is.null(nestedness)) stop(paste0('No piece of the nestedness table of the family ', family, ' in ', path.graphs))
   }
 
   if(use.graph && all(c('in.graph', 'in.graph.rev') %in% colnames(nestedness))){
@@ -1854,4 +1874,196 @@ getEndScores <- function(nestedness, end.gap = 100){
           paste(nestedness$name.target, nestedness$name.query,  sep = '\t'))
   
   return(tapply((gap <= end.gap) * 1, key, max))
+}
+
+
+
+#' Paths to the SVs of a Project
+#'
+#' This function gives the directories of the SVs in a project, by the same rule
+#' as features: `sv/` for the pan alignment and `sv_<aln.type>/` for the others.
+#'
+#' @param path.project Path to the project.
+#' @param aln.type Type of the alignment, as -aln_type of features (default is 'pan').
+#'
+#' @return A list with `sv`, the directory of the results, and `inter`,
+#' the directory of the intermediate files.
+#'
+#' @author Anna A. Igolkina
+#' @export
+getSvPaths <- function(path.project, aln.type = 'pan'){
+
+  sv.suff = if((aln.type == '') || (aln.type == 'pan')) '' else paste0('_', aln.type)
+  path.sv = file.path(path.project, 'features', paste0('sv', sv.suff))
+  path.inter = file.path(path.project, '.intermediate', paste0('sv', sv.suff))
+
+  return(list(sv = path.sv, inter = path.inter))
+}
+
+
+#' Read the Graph of SV Families
+#'
+#' This function reads the graph of SVs and the families, built by sv_03,
+#' from a project.
+#'
+#' @param path.project Path to the project.
+#' @param aln.type Type of the alignment, as -aln_type of features (default is 'pan').
+#' @param sim.cov Similarity and coverage of the families (default is '85_85').
+#'
+#' @return A list with `edges`, a two-column matrix of edges (child -> parent),
+#' and `sv.fam`, a two-column matrix of the names of the SVs and their families.
+#'
+#' @author Anna A. Igolkina
+#' @export
+readGraph <- function(path.project, aln.type = 'pan', sim.cov = '85_85'){
+
+  path.sv = getSvPaths(path.project, aln.type)$sv
+
+  # RDS is read much faster; the text files are for the projects without it
+  readOne <- function(name){
+    file.rds = file.path(path.sv, paste0(name, '.rds'))
+    if(file.exists(file.rds)) return(readRDS(file.rds))
+    file.txt = file.path(path.sv, paste0(name, '.txt'))
+    if(!file.exists(file.txt)) stop(paste('No file:', file.txt))
+    # Names of SVs contain "|", the separator is given explicitly
+    x = read.table(file.txt, sep = '\t', header = F, quote = '', comment.char = '',
+                   colClasses = 'character')
+    return(as.matrix(x))
+  }
+
+  edges = readOne(paste0('edges_families_', sim.cov))
+  edges = unname(as.matrix(edges[,1:2]))
+
+  sv.fam = readOne(paste0('sv_families_', sim.cov))
+  if(is.null(dim(sv.fam))) sv.fam = cbind(names(sv.fam), sv.fam)
+  sv.fam = unname(as.matrix(sv.fam[,1:2]))
+
+  return(list(edges = edges, sv.fam = sv.fam))
+}
+
+
+#' Slice of the Graph of SVs
+#'
+#' This function keeps a part of the graph: either the SVs `sv.keep`, or the families
+#' `fam.keep`. Only one of them should be given. With `with.fam = T`, the families
+#' of `sv.keep` are taken entirely. With `remove = T`, the chosen SVs are removed
+#' from the graph instead of being kept.
+#'
+#' @param edges A two-column matrix of edges of the graph (child -> parent).
+#' @param sv.keep Names of the SVs.
+#' @param fam.keep IDs of the families.
+#' @param sv.fam A two-column matrix: names of the SVs and their families; required
+#' for `fam.keep` and for `with.fam = T`.
+#' @param with.fam Whether to take the whole families of `sv.keep` (default is FALSE).
+#' @param remove Whether to remove the chosen SVs instead of keeping them (default is FALSE).
+#'
+#' @return A two-column matrix of edges between the remaining SVs.
+#'
+#' @author Anna A. Igolkina
+#' @export
+getGraphSlice <- function(edges, sv.keep = NULL, fam.keep = NULL, sv.fam = NULL,
+                          with.fam = F, remove = F){
+
+  if(is.null(sv.keep) == is.null(fam.keep)) stop('Provide either sv.keep or fam.keep')
+  if((!is.null(fam.keep) || with.fam) && is.null(sv.fam)) stop('sv.fam is needed for fam.keep and with.fam')
+
+  if(!is.null(sv.keep) && with.fam){
+    fam.keep = unique(sv.fam[sv.fam[,1] %in% sv.keep, 2])
+  }
+  if(!is.null(fam.keep)){
+    sv.keep = sv.fam[sv.fam[,2] %in% fam.keep, 1]
+  }
+
+  if(remove){
+    edges = edges[!(edges[,1] %in% sv.keep) & !(edges[,2] %in% sv.keep),,drop=F]
+  } else {
+    edges = edges[(edges[,1] %in% sv.keep) & (edges[,2] %in% sv.keep),,drop=F]
+  }
+  return(edges)
+}
+
+
+#' Neighbourhood of SVs in the Graph
+#'
+#' This function cuts the subgraph around `sv`: the SVs connected with `sv` by at most
+#' `order` edges - the SVs nested into them, the SVs they are nested into, or both -
+#' and all edges between these SVs.
+#'
+#' @param edges A two-column matrix of edges of the graph (child -> parent).
+#' @param sv Names of the SVs.
+#' @param order Number of steps from `sv` (default is 1).
+#' @param mode Direction of the steps: 'all', 'nested' or 'host' (default is 'all').
+#'
+#' @return A two-column matrix of edges of the subgraph.
+#'
+#' @author Anna A. Igolkina
+#' @export
+getGraphAround <- function(edges, sv, order = 1, mode = 'all'){
+
+  if(!(mode %in% c('all', 'nested', 'host'))) stop(paste('Invalid mode:', mode))
+
+  sv.keep = unique(sv)
+  sv.front = sv.keep
+  for(i.step in seq_len(order)){
+    sv.next = c()
+    # child -> parent: the hosts are in the second column, the nested SVs - in the first
+    if(mode %in% c('all', 'host'))   sv.next = c(sv.next, edges[edges[,1] %in% sv.front, 2])
+    if(mode %in% c('all', 'nested')) sv.next = c(sv.next, edges[edges[,2] %in% sv.front, 1])
+    sv.front = setdiff(unique(sv.next), sv.keep)
+    if(length(sv.front) == 0) break
+    sv.keep = c(sv.keep, sv.front)
+  }
+
+  edges = edges[(edges[,1] %in% sv.keep) & (edges[,2] %in% sv.keep),,drop=F]
+  return(edges)
+}
+
+
+#' Plot of the Graph of SVs
+#'
+#' This function draws the graph of SVs, colored by the length of SVs. The length
+#' is taken from the name of the SV, after "|". If `sv.fam` is given, the families
+#' are labeled.
+#'
+#' @param edges A two-column matrix of edges of the graph (child -> parent).
+#' @param sv.fam A two-column matrix: names of the SVs and their families (default is NULL).
+#'
+#' @return A ggplot2 object.
+#'
+#' @author Anna A. Igolkina
+#' @export
+graphplot <- function(edges, sv.fam = NULL){
+
+  if(nrow(edges) == 0) stop('Edge matrix is empty')
+
+  g = igraph::graph_from_edgelist(as.matrix(edges[,1:2]), directed = T)
+  set.seed(239)
+  xy = igraph::layout_with_fr(g)
+
+  nodes = data.frame(name = igraph::V(g)$name, x = xy[,1], y = xy[,2])
+  nodes$len = as.numeric(sub('.*\\|', '', nodes$name))
+
+  id1 = match(edges[,1], nodes$name)
+  id2 = match(edges[,2], nodes$name)
+  df.edges = data.frame(x = nodes$x[id1], y = nodes$y[id1],
+                        xend = nodes$x[id2], yend = nodes$y[id2])
+
+  p = ggplot() +
+    geom_segment(data = df.edges, aes(x = x, y = y, xend = xend, yend = yend),
+                 color = 'grey70', linewidth = 0.2, alpha = 0.5) +
+    geom_point(data = nodes, aes(x = x, y = y, color = len), size = 1.5) +
+    scale_color_viridis_c(name = 'Length') +
+    theme_void()
+
+  # One label per family, in the centre of its SVs
+  if(!is.null(sv.fam)){
+    nodes$fam = sv.fam[match(nodes$name, sv.fam[,1]), 2]
+    nodes = nodes[!is.na(nodes$fam),,drop=F]
+    df.fam = data.frame(fam = unique(nodes$fam))
+    df.fam$x = tapply(nodes$x, nodes$fam, mean)[as.character(df.fam$fam)]
+    df.fam$y = tapply(nodes$y, nodes$fam, mean)[as.character(df.fam$fam)]
+    p = p + geom_text(data = df.fam, aes(x = x, y = y, label = fam), size = 4, fontface = 'bold')
+  }
+
+  return(p)
 }

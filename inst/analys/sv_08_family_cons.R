@@ -72,6 +72,11 @@ if(!file.exists(file.fam)){
   quit(save = "no")
 }
 if(!dir.exists(path.graphs)) stop(paste0('No graphs of the families: ', path.graphs, '. Please run the step -sv_families first'))
+if(file.mtime(file.fam) < file.mtime(file.seqs)){
+  stop(paste0('Families are older than SVs: ', file.fam, '. Please run the step -sv_families again'))
+}
+# Saved alignments of families are valid only if they are newer than the families
+t.fam = file.mtime(file.fam)
 
 # ***********************************************************************
 # ---- Reading the data ----
@@ -102,12 +107,13 @@ oneFamily <- function(f.id){
   tryCatch({
     sv = sv.by.fam[[f.id]]
     file.aln = paste0(path.aln, 'fam_', f.id, '.rds')
-    file.g = paste0(path.graphs, 'fam_', f.id, '.txt')
 
     # ---- Alignment ----
-    # Strands come from the graph of the family; k-mers only if there is no graph
-    st = if(file.exists(file.aln) && !opt$force) readRDS(file.aln) else NULL
-    if(!is.null(st) && identical(st$ori.by, 'kmer') && file.exists(file.g)) st = NULL
+    # Strands come from the graph of the family; k-mers only if there is no graph.
+    # The graph is read only when it is needed: for a new alignment, or to check an old one by k-mers
+    st = if(file.exists(file.aln) && !opt$force && (file.mtime(file.aln) > t.fam)) readRDS(file.aln) else NULL
+    g = if(is.null(st) || identical(st$ori.by, 'kmer')) readFamilyGraph(path.graphs, f.id) else NULL
+    if(!is.null(st) && identical(st$ori.by, 'kmer') && !is.null(g)) st = NULL
 
     # Without two mutual members the family is a chain of nested SVs
     if(!is.null(st)){
@@ -115,74 +121,30 @@ oneFamily <- function(f.id){
       res$n.mutual = st$n.mutual
       if(!is.na(st$n.mutual) && (st$n.mutual < 2)) stop('no mutual members')
     } else {
-      mutual = NULL
-      if(file.exists(file.g)){
-        g = read.table(file.g, sep = '\t', header = T, stringsAsFactors = F, quote = '', comment.char = '')
-        i.both = g$in.graph & g$in.graph.rev
-        sv.both = unique(c(g$name.query[i.both], g$name.target[i.both]))
-        mutual = setNames(sv %in% sv.both, sv)
-        res$n.mutual = sum(mutual)
-        if(sum(mutual) < 2) stop('no mutual members')
-        seqs.ori = getComponentSequences(sv, seqs, nestedness = g)
-        ori.by = 'graph'
-      } else {
-        seqs.ori = svFamilyOrient(seqs[sv])$seqs
-        ori.by = 'kmer'
-      }
-
-      idx = svFamilyRepr(nchar(seqs.ori), n.repr = opt$n.repr,
-                         mutual = if(is.null(mutual)) NULL else mutual[names(seqs.ori)])
-      if(length(idx) < 2) stop('less than two members to align')
-      idx = idx[order(nchar(seqs.ori[idx]), decreasing = T)]
-
-      mx = svAlnMafft(seqs.ori[idx], path.work = tempdir(), args = opt$mafft.args)
-      st = list(mx = mx, ori.by = ori.by, n.mutual = if(is.null(mutual)) NA else sum(mutual),
-                strand = ifelse(toupper(seqs.ori[idx]) == toupper(seqs[names(seqs.ori)[idx]]), '+', '-'))
+      st = buildFamilyAln(seqs[sv], nestedness = g, n.repr = opt$n.repr,
+                          path.work = tempdir(), mafft.args = opt$mafft.args)
+      res$n.mutual = st$n.mutual
+      if(is.null(st$mx)) stop('no mutual members')
       saveRDS(st, file.aln)
-      res$ori.by = ori.by
+      res$ori.by = st$ori.by
     }
 
     res$n.aln = nrow(st$mx)
     res$aln.len = ncol(st$mx)
 
-    # ---- Diverged parts ----
-    # The parts of the members, which differ from the majority, do not vote: e.g., a foreign
-    # element at the end of a composite SV, or the second unit of a dimer
-    mx = st$mx
-    if(opt$mask){
-      mx = svAlnMaskDiverged(mx, wnd = opt$mask.wnd, min.id = opt$mask.id,
-                             min.vote = opt$mask.vote, min.seg = opt$mask.seg)
-      res$masked = round(1 - sum((mx != '-') & (mx != 'N')) / sum(st$mx != '-'), 3)
-    }
-
     # ---- Consensus ----
-    tr = svAlnTrim(mx, min.cov = opt$trim.cov, wnd = opt$trim.wnd,
-                   min.agree = opt$trim.agree, use.gap = opt$use.gap)
-
-    # Small family: every end is extended on its own up to the boundary with a lower coverage
-    n.mem = length(sv.by.fam[[f.id]])
-    if(!is.null(tr$mx) && (n.mem >= opt$ends.mem.min) && (n.mem <= opt$ends.mem.max) && (nrow(mx) >= 3)){
-      t2 = svAlnTrim(mx, min.cov = opt$ends.cov, wnd = opt$trim.wnd,
-                     min.agree = opt$trim.agree, use.gap = opt$use.gap)
-      if(!is.null(t2$mx)){
-        good = (svAlnCover(mx) >= opt$ends.cov) &
-               (svAlnAgree(mx, use.gap = opt$use.gap) >= opt$trim.agree)
-        beg = tr$beg
-        end = tr$end
-        if((t2$beg < beg) && (mean(good[t2$beg:(beg - 1)]) >= opt$ends.good)) beg = t2$beg
-        if((t2$end > end) && (mean(good[(end + 1):t2$end]) >= opt$ends.good)) end = t2$end
-        tr$beg = beg
-        tr$end = end
-        tr$mx = mx[, beg:end, drop = F]
-      }
-    }
-
-    s.cons = if(is.null(tr$mx)) svAlnCons(mx)$seq else svAlnCons(tr$mx)$seq
-    if(nchar(s.cons) < 40) s.cons = svAlnCons(mx)$seq
-    if(nchar(s.cons) < 40) stop('the consensus is too short')
-    res$len.cons = nchar(s.cons)
-    if(!is.null(tr$mx)){ res$trim.beg = tr$beg; res$trim.end = tr$end }
-    cons = setNames(s.cons, paste0('fam_', f.id, '|', res$len.cons))
+    fc = getFamilyCons(st$mx, n.mem = length(sv.by.fam[[f.id]]), mask = opt$mask,
+                       mask.wnd = opt$mask.wnd, mask.id = opt$mask.id,
+                       mask.vote = opt$mask.vote, mask.seg = opt$mask.seg,
+                       trim.cov = opt$trim.cov, trim.wnd = opt$trim.wnd,
+                       trim.agree = opt$trim.agree, use.gap = opt$use.gap,
+                       ends.mem.min = opt$ends.mem.min, ends.mem.max = opt$ends.mem.max,
+                       ends.cov = opt$ends.cov, ends.good = opt$ends.good)
+    res$masked = fc$masked
+    res$len.cons = nchar(fc$seq)
+    res$trim.beg = fc$beg
+    res$trim.end = fc$end
+    cons = setNames(fc$seq, paste0('fam_', f.id, '|', res$len.cons))
 
     res$status = 'ok'
 

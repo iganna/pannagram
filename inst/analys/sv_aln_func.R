@@ -344,21 +344,23 @@ svFamilyRepr <- function(len, n.repr = 20, mutual = NULL){
 }
 
 
-#' Alignment and Consensus of an SV Family
+#' Alignment of an SV Family (deprecated)
 #'
-#' This function orients the members of a family, aligns the representatives,
-#' trims the alignment and returns the consensus.
+#' Deprecated: use \code{\link{getFamilyAln}} for a family of a project,
+#' or \code{\link{buildFamilyAln}} for sequences. The function is kept for compatibility
+#' and calls \code{\link{buildFamilyAln}}. It does not trim the alignment and does not
+#' build the consensus anymore: it returns the alignment only.
 #'
 #' @param seqs A named vector of the members.
-#' @param nestedness Table of the similarity search for \code{\link{getComponentSequences}};
+#' @param nestedness The nestedness table of the family, see \code{\link{buildFamilyAln}};
 #' without it the members are oriented by \code{\link{svFamilyOrient}}.
 #' @param n.repr Maximum number of members to align.
-#' @param mutual A named logical vector, see \code{\link{svFamilyRepr}}.
-#' @param trim.cov,trim.wnd,trim.agree Parameters of \code{\link{svAlnTrim}}.
-#' @param path.work,mafft.args,mafft.bin Parameters of \code{\link{svAlnMafft}}.
+#' @param mutual Ignored: the mutual members are taken from `nestedness`.
+#' @param trim.cov,trim.wnd,trim.agree Ignored: the alignment is not trimmed.
+#' @param path.work,mafft.args Parameters of \code{\link{svAlnMafft}}.
+#' @param mafft.bin Ignored.
 #'
-#' @return A list with the trimmed alignment `mx`, the consensus `cons`,
-#' the aligned members `sv`, their strands and the profiles.
+#' @return A character matrix of the alignment, rows are named by the SVs; or NULL.
 #'
 #' @author Anna A. Igolkina
 #' @export
@@ -366,48 +368,17 @@ svFamilyAln <- function(seqs, nestedness = NULL, n.repr = 20, mutual = NULL,
                         trim.cov = 3, trim.wnd = 5, trim.agree = 0.9,
                         path.work = tempdir(), mafft.args = '--op 5 --ep 0.2 --quiet', mafft.bin = 'mafft'){
 
+  warning(paste('svFamilyAln is deprecated: use getFamilyAln for a family of a project,',
+                'or buildFamilyAln for sequences.',
+                'It does not trim the alignment and does not build the consensus anymore:',
+                'only the alignment is returned.'))
+
   if(length(seqs) < 2) return(NULL)
 
-  # ---- One strand ----
-  # The whole family is oriented: the longest members are often connected
-  # only through the shorter ones
-  seqs.ori = NULL
-  method.ori = 'graph'
-  if(!is.null(nestedness)){
-    seqs.ori = tryCatch(getComponentSequences(names(seqs), seqs, nestedness),
-                        error = function(e) NULL)
-  }
-  if(is.null(seqs.ori)){
-    seqs.ori = svFamilyOrient(seqs)$seqs
-    method.ori = 'kmer'
-  }
-  strand = ifelse(toupper(seqs.ori) == toupper(seqs[names(seqs.ori)]), '+', '-')
-  names(strand) = names(seqs.ori)
+  st = buildFamilyAln(seqs, nestedness = nestedness, n.repr = n.repr, use.kmer = T,
+                      path.work = path.work, mafft.args = mafft.args)
 
-  # ---- Members to align ----
-  idx = svFamilyRepr(nchar(seqs.ori), n.repr = n.repr, mutual = mutual[names(seqs.ori)])
-  if(length(idx) < 2) return(NULL)
-  seqs.ori = seqs.ori[idx]
-  strand = strand[names(seqs.ori)]
-
-  mx.full = svAlnMafft(seqs.ori, path.work = path.work, args = mafft.args, bin = mafft.bin)
-
-  tr = svAlnTrim(mx.full, min.cov = trim.cov, wnd = trim.wnd, min.agree = trim.agree)
-  if(is.null(tr$mx)) return(NULL)
-
-  cons = svAlnCons(tr$mx)
-
-  res = list(mx      = tr$mx,
-             cons    = cons,
-             sv      = names(seqs.ori),
-             strand  = strand,
-             ori.by  = method.ori,
-             cov     = tr$cov,
-             agree   = tr$agree,
-             trim    = c(beg = tr$beg, end = tr$end),
-             n.aln   = length(idx))
-
-  return(res)
+  return(st$mx)
 }
 
 
@@ -1326,4 +1297,207 @@ svCopyTSD <- function(seqs, b5, b3, k, n.mism = 1, jitter = 1, n.term = 6, min.c
   }
 
   return(res)
+}
+
+
+# ***********************************************************************
+# ---- Alignment of a family in a project ----
+
+#' Build the Alignment of an SV Family
+#'
+#' This function orients the members of a family by its graph (or by k-mers, if there
+#' is no graph) and aligns the representatives by MAFFT, as sv_08 does.
+#' Without two members nested into each other mutually the graph can not orient
+#' the family: then the k-mers are used, if `use.kmer = T`, and nothing is aligned otherwise.
+#'
+#' @param seqs A named vector of sequences of the members.
+#' @param nestedness The nestedness table of the family, see sv_03b; NULL if there is no graph.
+#' @param n.repr Maximum number of the representatives (default is 20).
+#' @param all Whether to align all members, not the representatives (default is FALSE).
+#' @param use.kmer Whether to orient by k-mers a family without mutual members (default is FALSE).
+#' @param path.work Directory for the temporary files of MAFFT.
+#' @param mafft.args Arguments of MAFFT.
+#'
+#' @return A list with the alignment `mx` (NULL if nothing is aligned), the way
+#' of orientation `ori.by` ('graph' or 'kmer'), the number of mutual members `n.mutual`
+#' and the strand of every aligned member `strand`.
+#'
+#' @author Anna A. Igolkina
+#' @export
+buildFamilyAln <- function(seqs, nestedness = NULL, n.repr = 20, all = F, use.kmer = F,
+                           path.work = tempdir(), mafft.args = '--op 5 --ep 0.2 --quiet'){
+
+  sv = names(seqs)
+  mutual = NULL
+  n.mutual = NA
+
+  if(!is.null(nestedness)){
+    i.both = nestedness$in.graph & nestedness$in.graph.rev
+    sv.both = unique(c(nestedness$name.query[i.both], nestedness$name.target[i.both]))
+    mutual = setNames(sv %in% sv.both, sv)
+    n.mutual = sum(mutual)
+    if(n.mutual < 2){
+      if(!use.kmer) return(list(mx = NULL, ori.by = 'graph', n.mutual = n.mutual, strand = NULL))
+      mutual = NULL
+    }
+  }
+
+  if(!is.null(mutual)){
+    seqs.ori = getComponentSequences(sv, seqs, nestedness = nestedness)
+    ori.by = 'graph'
+  } else {
+    seqs.ori = svFamilyOrient(seqs)$seqs
+    ori.by = 'kmer'
+  }
+
+  if(all){
+    idx = seq_along(seqs.ori)
+  } else {
+    idx = svFamilyRepr(nchar(seqs.ori), n.repr = n.repr,
+                       mutual = if(is.null(mutual)) NULL else mutual[names(seqs.ori)])
+  }
+  if(length(idx) < 2) stop('less than two members to align')
+  idx = idx[order(nchar(seqs.ori[idx]), decreasing = T)]
+
+  mx = svAlnMafft(seqs.ori[idx], path.work = path.work, args = mafft.args)
+  strand = ifelse(toupper(seqs.ori[idx]) == toupper(seqs[names(seqs.ori)[idx]]), '+', '-')
+
+  return(list(mx = mx, ori.by = ori.by, n.mutual = n.mutual, strand = strand))
+}
+
+
+#' Consensus of an SV Family
+#'
+#' This function builds the consensus of a family from the alignment of its members,
+#' as sv_08 does. The parts of the members, which differ from the majority, are masked
+#' and do not vote: e.g., a foreign element at the end of a composite SV, or the second
+#' unit of a dimer. The alignment is trimmed to the columns where the members agree.
+#' In a small family every end is extended on its own up to the boundary with a lower coverage.
+#'
+#' @param mx A character matrix of the alignment, see \code{\link{buildFamilyAln}}.
+#' @param n.mem Number of members of the family; it can be larger than the number of rows
+#' of `mx`, when only the representatives are aligned (default is the number of rows).
+#' @param mask Whether to mask the diverged parts of the members (default is TRUE).
+#' @param mask.wnd,mask.id,mask.vote,mask.seg Parameters of \code{\link{svAlnMaskDiverged}}:
+#' `wnd`, `min.id`, `min.vote` and `min.seg`.
+#' @param trim.cov,trim.wnd,trim.agree,use.gap Parameters of \code{\link{svAlnTrim}}:
+#' `min.cov`, `wnd`, `min.agree` and `use.gap`.
+#' @param ends.mem.min,ends.mem.max Range of the number of members of a family with softer ends.
+#' @param ends.cov Minimum coverage of a column at softer ends.
+#' @param ends.good Minimum share of good columns in the extended part of an end.
+#' @param min.len Minimum length of the consensus.
+#'
+#' @return A list with the consensus `seq`, the share of masked nucleotides `masked`,
+#' and the boundaries of the trimmed alignment `beg` and `end` (NA if it is not trimmed).
+#'
+#' @author Anna A. Igolkina
+#' @export
+getFamilyCons <- function(mx, n.mem = nrow(mx), mask = T,
+                          mask.wnd = 30, mask.id = 0.85, mask.vote = 3, mask.seg = 100,
+                          trim.cov = 3, trim.wnd = 5, trim.agree = 0.7, use.gap = T,
+                          ends.mem.min = 3, ends.mem.max = 4, ends.cov = 2, ends.good = 0.85,
+                          min.len = 40){
+
+  # ---- Diverged parts ----
+  mx.init = mx
+  masked = 0
+  if(mask){
+    mx = svAlnMaskDiverged(mx, wnd = mask.wnd, min.id = mask.id,
+                           min.vote = mask.vote, min.seg = mask.seg)
+    masked = round(1 - sum((mx != '-') & (mx != 'N')) / sum(mx.init != '-'), 3)
+  }
+
+  # ---- Trimming ----
+  tr = svAlnTrim(mx, min.cov = trim.cov, wnd = trim.wnd,
+                 min.agree = trim.agree, use.gap = use.gap)
+
+  # Small family: every end is extended on its own up to the boundary with a lower coverage
+  if(!is.null(tr$mx) && (n.mem >= ends.mem.min) && (n.mem <= ends.mem.max) && (nrow(mx) >= 3)){
+    t2 = svAlnTrim(mx, min.cov = ends.cov, wnd = trim.wnd,
+                   min.agree = trim.agree, use.gap = use.gap)
+    if(!is.null(t2$mx)){
+      good = (svAlnCover(mx) >= ends.cov) &
+             (svAlnAgree(mx, use.gap = use.gap) >= trim.agree)
+      beg = tr$beg
+      end = tr$end
+      if((t2$beg < beg) && (mean(good[t2$beg:(beg - 1)]) >= ends.good)) beg = t2$beg
+      if((t2$end > end) && (mean(good[(end + 1):t2$end]) >= ends.good)) end = t2$end
+      tr$beg = beg
+      tr$end = end
+      tr$mx = mx[, beg:end, drop = F]
+    }
+  }
+
+  # ---- Consensus ----
+  s.cons = if(is.null(tr$mx)) svAlnCons(mx)$seq else svAlnCons(tr$mx)$seq
+  if(nchar(s.cons) < min.len) s.cons = svAlnCons(mx)$seq
+  if(nchar(s.cons) < min.len) stop('the consensus is too short')
+
+  beg = if(is.null(tr$mx)) NA else tr$beg
+  end = if(is.null(tr$mx)) NA else tr$end
+
+  return(list(seq = s.cons, masked = masked, beg = beg, end = end))
+}
+
+
+#' Alignment of an SV Family
+#'
+#' This function returns the alignment of the family, stored by sv_08. If it is absent
+#' or older than the families, it is built in the same way and stored for sv_08.
+#' By default only the representatives are aligned (up to 20).
+#'
+#' @param path.project Path to the project.
+#' @param fam ID of the family.
+#' @param aln.type Type of the alignment, as -aln_type of features (default is 'pan').
+#' @param sim.cov Similarity and coverage of the families (default is '85_85').
+#' @param all Whether to align all members of the family (default is FALSE).
+#'
+#' @return A character matrix of the alignment, rows are named by the SVs.
+#'
+#' @author Anna A. Igolkina
+#' @export
+getFamilyAln <- function(path.project, fam, aln.type = 'pan', sim.cov = '85_85', all = F){
+
+  paths = getSvPaths(path.project, aln.type)
+  file.fam = file.path(paths$sv, paste0('sv_families_', sim.cov, '.txt'))
+  if(!file.exists(file.fam)) stop(paste('No families:', file.fam))
+
+  fam.tab = read.table(file.fam, sep = '\t', header = F, quote = '', comment.char = '',
+                       colClasses = 'character')
+  sv = fam.tab[fam.tab[,2] == as.character(fam), 1]
+  if(length(sv) == 0) stop(paste('No family', fam, 'in', file.fam))
+
+  # The same place as sv_08 uses; the alignment of all members is kept apart,
+  # so that sv_08 does not take it for the representatives
+  path.aln = file.path(paths$inter, 'aln')
+  file.aln = file.path(path.aln, paste0('fam_', fam, if(all) '_all' else '', '.rds'))
+
+  # Saved alignments are valid only if they are newer than the families
+  if(file.exists(file.aln) && (file.mtime(file.aln) > file.mtime(file.fam))){
+    mx = readRDS(file.aln)$mx
+  } else {
+    file.seqs = file.path(paths$sv, 'seq_sv_large.fasta')
+    if(!file.exists(file.seqs)) stop(paste('No SVs:', file.seqs))
+    seqs = readFasta(file.seqs)
+    seqs = seqs[sv[sv %in% names(seqs)]]
+
+    g = readFamilyGraph(file.path(paths$sv, paste0('graphs_', sim.cov)), fam)
+
+    st = buildFamilyAln(seqs, nestedness = g, all = all, use.kmer = T)
+    dir.create(path.aln, showWarnings = F, recursive = T)
+    saveRDS(st, file.aln)
+    mx = st$mx
+  }
+
+  n.out = length(sv) - nrow(mx)
+  if(n.out > 0){
+    if(all){
+      warning(paste0(n.out, ' of ', length(sv), ' members of the family ', fam, ' are not aligned'))
+    } else {
+      warning(paste0('Only ', nrow(mx), ' of ', length(sv), ' members of the family ', fam,
+                     ' are aligned; use all = T to align all of them'))
+    }
+  }
+
+  return(mx)
 }
