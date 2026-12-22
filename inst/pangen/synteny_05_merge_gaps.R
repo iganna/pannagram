@@ -3,7 +3,6 @@ suppressMessages({
   library(doParallel)
   library(optparse)
   library(crayon)
-  library(pryr)
 })
 
 
