@@ -19,6 +19,10 @@ List hspPiecesCpp(CharacterVector seq_q, CharacterVector seq_b,
                   NumericVector beg_q, NumericVector beg_b, NumericVector end_b,
                   NumericVector dir){
   R_xlen_t n = seq_q.size();
+  if(seq_b.size() != n || beg_q.size() != n || beg_b.size() != n ||
+     end_b.size() != n || dir.size() != n){
+    stop("hspPiecesCpp: all arguments must have the same length");
+  }
   std::vector<double> out_beg, out_len, out_v, out_ord;
 
   for(R_xlen_t irow = 0; irow < n; irow++){
