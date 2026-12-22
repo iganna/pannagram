@@ -25,7 +25,7 @@ source $INSTALLED_PATH/utils/chunk_paths.sh
 # from the installed package, so the two can get out of step.
 if ! declare -F set_step_paths > /dev/null; then
     echo "Error: the installed pannagram package is older than this script." >&2
-    echo "       Re-run ./developer.sh (or ./user.sh) from the repository root." >&2
+    echo "       Re-run ./user.sh -quick (or ./user.sh) from the repository root." >&2
     exit 1
 fi
 
@@ -434,6 +434,8 @@ with_level 2 pokaz_message "Number of cores: ${cores}"
 # Check previous command
 # pokaz_stage "Setup Logs"
 file_params="${path_log}command.log"
+# Fingerprint of the set of genomes (order does not matter)
+cur_acc_hash=$(printf "%s\n" "${acc_set[@]}" | LC_ALL=C sort | cksum | cut -d' ' -f1)
 
 if [[ -f "$file_params" ]]; then
 
@@ -465,9 +467,44 @@ if [[ -f "$file_params" ]]; then
         
         exit 1
     fi
+
+    # Genomes, references and chromosomes. The previous values are recorded only by newer
+    # runs: without a record there is nothing to compare. The log is not rewritten on a stop,
+    # so after the parameters are restored the run goes on from the place it stopped.
+    if [[ "${prev_mode_pangen}" == "${mode_pangen}" ]]; then
+        changed=0
+        if [[ -n "${prev_acc_hash+x}" && "${prev_acc_hash}" != "${cur_acc_hash}" ]]; then
+            pokaz_attention "genomes: the set of genomes in path_in has changed ($prev_acc_n -> ${#acc_set[@]})"
+            changed=1
+        fi
+        if [[ -n "${prev_refs+x}" && "${prev_refs}" != "${refs_all[*]}" ]]; then
+            pokaz_attention "references: ${prev_refs} -> ${refs_all[*]}"
+            changed=1
+        fi
+        if [[ -n "${prev_nchr+x}" && "${prev_nchr}" != "${nchr}" ]]; then
+            pokaz_attention "nchr: ${prev_nchr} -> ${nchr}"
+            changed=1
+        fi
+        if [[ $changed -eq 1 ]]; then
+            pokaz_error "Error: The genomes, references or chromosomes differ from the previous run, the finished steps would be mixed with the new input. Restore them to go on from the stopped place, or use another -path_project."
+            exit 1
+        fi
+    fi
+
+    # These ones are changed on purpose sometimes (to recompute only the late steps): warn only
+    [[ -n "${prev_w_size+x}" && "${prev_w_size}" != "${w_size}" ]] && \
+        pokaz_attention "Warning: w_size ${prev_w_size} -> ${w_size}, the finished steps keep the old value"
+    [[ -n "${prev_w_size_gap+x}" && "${prev_w_size_gap}" != "${w_size_gap}" ]] && \
+        pokaz_attention "Warning: w_size_gap ${prev_w_size_gap} -> ${w_size_gap}, the finished steps keep the old value"
 fi
 
 echo "prev_mode_pangen=${mode_pangen}" > "$file_params"
+echo "prev_acc_hash=${cur_acc_hash}" >> "$file_params"
+echo "prev_acc_n=${#acc_set[@]}" >> "$file_params"
+echo "prev_refs=\"${refs_all[*]}\"" >> "$file_params"
+echo "prev_nchr=${nchr}" >> "$file_params"
+echo "prev_w_size=${w_size}" >> "$file_params"
+echo "prev_w_size_gap=${w_size_gap}" >> "$file_params"
 echo "prev_path_in=${path_in}" >> "$file_params"
 echo "prev_part_len=${part_len}" >> "$file_params"
 echo "prev_purge_reps=${purge_reps}" >> "$file_params"
@@ -615,8 +652,7 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
             --accessions ${file_accessions} \
             --path.log ${path_log_step} \
             --log.level ${log_level} \
-            --f.chr.anal ${flag_chr_anal} \
-            --purge.contigs ${purge_contigs}
+            --f.chr.anal ${flag_chr_anal}
 
     # Done
     mark_step_done
@@ -1260,14 +1296,17 @@ for ((i = 1; i < ${#refs_all[@]}; i++)); do
         with_level 1 pokaz_attention "Combine two references: ${ref0} and ${ref1}.."  # SHOULD BE INSIDE THE LOOP
         
         # ---- Clean up the output folders ----
-        if [ "$clean" == "T" ] && [ "$flag_first" == "true" ]; then 
-            touch ${path_features_msa}comb_fake.h5
+        if [ "$clean" == "T" ]; then
+            # The growing combined file lives in the intermediate folder:
+            # it is rebuilt from scratch once, before the first pair
+            if [ "$flag_first" == "true" ]; then
+                touch ${path_inter_msa}comb_fake.h5
+                rm -f ${path_inter_msa}comb*h5
+                flag_first=false
+            fi
+            # Every pair has its own log folder
             touch ${path_log_step}fake.log
-
-            rm -f ${path_features_msa}comb*h5
             rm -f ${path_log_step}*
-
-            flag_first=false
         fi  
 
         Rscript $INSTALLED_PATH/pangen/comb_02_two_refs2.R \
