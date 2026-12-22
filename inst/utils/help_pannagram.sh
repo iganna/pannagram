@@ -35,16 +35,21 @@ ${0##*/} -path_genomes INPUT_DIR -path_project PROJECT_DIR
 
 OTHER PARAMETERS:
     [-h] [-s STAGE] [-cores CORES] [-log LOG_LEVEL]
-    [-sort_len] [-purge_repeats]
+    [-e STAGE] [-cleanup] [-one_step] [-include_repeats] [-extra]
     [-path_ref PATH_CHR_REF]
     [-p_ident P_IDENT] [-part_len PART_LEN] [-word_size WORD_SIZE]
+    [-word_size_gap N] [-p_ident_gap P] [-max_len_gap LEN]
     [-accessions ACC_FILE] [-combinations COMB_FILE]
 --------------------------------------------------------------------
 
 PARAMETERS EXPLAINED:
     -h, -help                       Display this help messages and exit;
-    -s, -stage STAGE                Specify the stage from which to run: a number from 1 to 12;
+    -s, -stage STAGE                Specify the stage from which to run (a stage number);
                                     If not provided, the last interrupted stage will be re-run;
+    -e, -end STAGE                  Last stage to run;
+    -one_step, -1s                  Run only the stage given by -s;
+    -cleanup                        Remove the results of the stages to be run before running them
+                                    (without it, finished parts are kept and skipped);
     -cores CORES                    Number of cores for parallel processing. Default is 1;
     -log LOG_LEVEL                  The level of logging to be shown on the screen;
                                     Options: 
@@ -79,7 +84,6 @@ PARAMETERS EXPLAINED:
                                     Do not provide if it's the same folder as the path with query genomes;
 
     * Input Design Handling:
-        -sort_len                   Flag to sort chromosomes by length;
         -one2one                    Flag for straightforward pairwise alignment of chromosomes,
                                     matching each chromosome sequentially with its corresponding one 
                                     This is default: for REF and MSA mods;
@@ -100,10 +104,16 @@ PARAMETERS EXPLAINED:
         -extra_aligner D|Dplus      pannagram_n: aligner of the extra long fragments (both comb_12):
                                     D - Boundary D (default), Dplus - D and one pass of D+;
                                     a change recomputes the extra stages from comb_12_extra1;
-        -purge_repeats              Flag for filtering of repeats (default is no filtering);
+        -include_repeats            Flag to keep repeats (they are filtered by default);
+        -extra                      Flag to run the extra steps after the alignment;
+        -rev                        Flag to use the reversed (mirror) parts of the chromosomes;
+        -orf                        Flag to run the ORF finder;
         -p_ident P_IDENT            Percentage identity threshold (default: 85);
         -part_len PART_LEN          Fragments to which each chromosome should be cut (default value: 1000).
-        -word_size WORD_SIZE        blastn word_size for the part-vs-reference search (default: 11).
+        -word_size WORD_SIZE        blastn word_size for the part-vs-reference search (default: 28);
+        -word_size_gap N            blastn word_size for the search in gaps (default: 15);
+        -p_ident_gap P              Percentage identity threshold in gaps (default: 85);
+        -max_len_gap LEN            Maximal length of a gap aligned with MAFFT (default: 25000).
 
 EOF
 }
