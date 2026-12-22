@@ -23,9 +23,7 @@ option_list <- list(
   
   make_option(c("--cores"),     type = "integer",   default = 1,    help = "Number of cores to use for parallel processing"),
   make_option(c("--path.log"),  type = "character", default = NULL, help = "Path for log files"),
-  make_option(c("--log.level"), type = "integer",   default = NULL, help = "Log level to display on the screen"),
-  
-  make_option(c("--purge.contigs"), type = "logical",   default = NULL, help = "Filter chromosomes, whose names have contig-word")
+  make_option(c("--log.level"), type = "integer",   default = NULL, help = "Log level to display on the screen")
 )
 
 opt_parser <- OptionParser(option_list = option_list)
@@ -53,7 +51,6 @@ if(n.chr == 0){
   pokaz('Number of chromosomes:', n.chr, file=file.log.main, echo=echo.main)  
 }
 f.chr.anal <- opt$f.chr.anal
-purge.contigs <- opt$purge.contigs
 
 # Accessions to analyse
 file.acc <- ifelse(!is.null(opt$accessions), opt$accessions, stop("File with accessions are not specified"))
