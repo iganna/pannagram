@@ -190,14 +190,17 @@ def align_locus(seqs, *, mode='D'):
     """
     Boundary D (mode='D') or D followed by one pass of D+ (mode='Dplus', see
     extra_refine.py) of nonempty sequences, with the statistics for the log.
-    Letters other than ACGTN (IUPAC codes) are aligned as N and put back after.
+    Lower-case acgtn are aligned as upper-case; other letters (IUPAC codes) are aligned as N.
+    The original letters are put back after.
     Returns (rows, info).
     """
     if mode not in MODES:
         raise ValueError('Unknown mode %r, expected one of %s' % (mode, ', '.join(MODES)))
     if not seqs or any(not s for s in seqs):
         raise ValueError('Expected nonempty sequences')
-    raw = [NOT_ACGTN.sub('N', s) for s in seqs]
+    # Lower-case letters (soft-masking) are the same bases: upper-cased before the rest becomes N.
+    # The original letters, case included, are put back below (restore_letters).
+    raw = [NOT_ACGTN.sub('N', s.upper()) for s in seqs]
     info = {'mode': mode, 'n': len(raw), 'n_unique': len(set(raw)), 'impl': '', 'reason': '',
             'passes': 0, 'accepted': 0, 't_a': 0., 't_refine': 0.}
 
