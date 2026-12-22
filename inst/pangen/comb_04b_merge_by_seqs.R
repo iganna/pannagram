@@ -125,8 +125,9 @@ pokaz('Combinations', pref.combinations, file=file.log.main, echo=echo.main)
 # ---- Functions ----
 
 # Length of every accession's own piece inside a break.
+# Signed difference: on the reverse strand both ends are negative and v.end > v.beg
 getLenAcc <- function(v.beg, v.end) {
-  len.acc <- abs(v.end) - abs(v.beg) - 1
+  len.acc <- v.end - v.beg - 1
   len.acc[(v.beg == 0) | (v.end == 0)] <- 0
   len.acc[len.acc < 0] <- 0
   return(len.acc)
@@ -143,15 +144,56 @@ getMembers <- function(len.row, accessions, member.tol) {
 
 # The sequence of a break in the accession that carries the longest piece.
 getSeqOfBreak <- function(i.break, acc, v.beg, v.end, genome) {
-  p1 <- abs(v.beg[i.break, acc]) + 1
-  p2 <- abs(v.end[i.break, acc]) - 1
+  p.beg <- v.beg[i.break, acc]
+  p.end <- v.end[i.break, acc]
+  if (p.beg < 0) {
+    p1 <- -p.end + 1
+    p2 <- -p.beg - 1
+  } else {
+    p1 <- p.beg + 1
+    p2 <- p.end - 1
+  }
   if (p2 < p1) return('')
   s <- substring(genome, p1, p2)
-  if (v.beg[i.break, acc] < 0) {
+  if (p.beg < 0) {
     s <- stringi::stri_reverse(chartr("ACGTRYSWKMBDHVNXUacgtryswkmbdhvnxu",
                                       "TGCAYRSWMKVHDBNNATGCAYRSWMKVHDBNNA", s))
   }
   return(as.character(s))
+}
+
+# Pieces of a merged break. comb_10 clears the whole merged interval, the aligned
+# partition between the breaks included, so every accession takes its sequence from
+# the outer left flank of the first break to the outer right flank of the last one.
+# The flanks are checked as comb_04 checks them. An accession without a valid piece
+# is fine only if nothing of it lies inside the interval; otherwise its positions
+# would be lost, and such an accession is returned in acc.lost.
+getMergedPieces <- function(i.br, j.br, grp, v.beg, flanks.raw, breaks.extra) {
+  p.beg <- flanks.raw$raw.beg[i.br, ]
+  p.end <- flanks.raw$raw.end[j.br, ]
+  # Aligned positions inside the merged interval and own pieces in its breaks
+  n.inside <- flanks.raw$cnt.end[j.br, ] - flanks.raw$cnt.beg[i.br, ]
+  has.own  <- colSums(v.beg[grp, , drop=FALSE] != 0) > 0
+
+  is.valid <- (p.beg != 0) & (p.end != 0) & (sign(p.beg) == sign(p.end)) & (p.end > p.beg) &
+              (flanks.raw$blk.beg[i.br, ] == flanks.raw$blk.end[j.br, ])
+
+  # Long insertions deferred to extra stay out, as in comb_04
+  for(acc in intersect(unique(breaks.extra$acc), names(p.beg)[is.valid])){
+    br.acc <- breaks.extra[breaks.extra$acc == acc, , drop=FALSE]
+    if(any((p.beg[acc] <= br.acc$val.end) & (p.end[acc] >= br.acc$val.beg))) is.valid[acc] <- FALSE
+  }
+
+  # More aligned positions inside than the piece can hold: the flanks are not collinear
+  len.piece <- p.end - p.beg - 1
+  is.valid[is.valid & (n.inside > len.piece)] <- FALSE
+
+  idx.zero <- !is.valid | (len.piece == 0)
+  p.beg[idx.zero] <- 0
+  p.end[idx.zero] <- 0
+
+  is.lost <- !is.valid & ((n.inside > 0) | has.own)
+  return(list(beg = p.beg, end = p.end, acc.lost = names(p.beg)[is.lost]))
 }
 
 # Do two sequences look like the same thing? One blastn per pair is what makes
@@ -221,7 +263,16 @@ for(s.comb in pref.combinations){
     pokazAttention('File', file.ws.pre, 'does not exist, skip')
     next
   }
+  # Objects of the previous combination must not survive a load of an old workspace
+  rmSafe(flanks.raw)
+  rmSafe(breaks.extra)
   load(file.ws.pre)
+  if(!exists('flanks.raw') || !exists('breaks.extra')){
+    stop(paste('File', file.ws.pre, 'has no raw flanks: it was made by an older comb_04,',
+               'run the step of comb_04 again'))
+  }
+  # Raw flanks follow the rows of v.beg
+  if(any(sapply(flanks.raw, nrow) != nrow(v.beg))) stop('Raw flanks do not match the breaks')
 
   # Merging changes which breaks are neighbours, so a chain A-B-C needs more than
   # one pass: the first pass joins A-B, the second sees the new A+B next to C.
@@ -229,6 +280,10 @@ for(s.comb in pref.combinations){
   # never come -- the combination is marked done at the end of this loop.
   n.iter.max <- 10
   n.merged.total <- 0
+  # Pairs whose merge would lose positions; keyed by their span, which a merge
+  # elsewhere does not change
+  pairs.rejected <- character(0)
+  is.merged <- rep(FALSE, nrow(breaks))
 
 for(i.iter in 1:n.iter.max){
 
@@ -286,6 +341,7 @@ for(i.iter in 1:n.iter.max){
     # comb_04 gets its span bound from solveLong2; this step runs after it and
     # iterates, so without this the chain could undo that bound.
     if((breaks$idx.end[j.br] - breaks$idx.beg[i.br] + 1) > len.max.merge) next
+    if(paste(breaks$idx.beg[i.br], breaks$idx.end[j.br]) %in% pairs.rejected) next
 
     acc.i <- getMembers(len.acc.long[t.i[t], ], accessions, member.tol)
     acc.j <- getMembers(len.acc.long[t.j[t], ], accessions, member.tol)
@@ -372,8 +428,8 @@ for(i.iter in 1:n.iter.max){
   if(length(idx.merge) == 0) break
 
   # ---- Merge the pairs ----
-  # The two breaks become one: the interval spans both, and every accession keeps
-  # the longest of the pieces available inside that span.
+  # The two breaks become one: the interval spans both, with the aligned partition
+  # between them, and every accession takes its whole piece of that span.
   if(length(idx.merge) > 0){
 
     i.keep <- cand.i[idx.merge]
@@ -391,6 +447,30 @@ for(i.iter in 1:n.iter.max){
                              (breaks$idx.end < breaks$idx.beg[i.drop[k]]))
     }
 
+    # Pieces of every pair. A pair whose merge would lose positions of an accession
+    # is not merged, and is not tried again in the next iterations.
+    pieces.list <- vector('list', length(i.keep))
+    idx.ok <- rep(TRUE, length(i.keep))
+    for(k in seq_along(i.keep)){
+      grp <- c(i.keep[k], mid.list[[k]], i.drop[k])
+      pieces.list[[k]] <- getMergedPieces(i.keep[k], i.drop[k], grp, v.beg, flanks.raw, breaks.extra)
+      if(length(pieces.list[[k]]$acc.lost) > 0){
+        idx.ok[k] <- FALSE
+        pairs.rejected <- c(pairs.rejected, paste(breaks$idx.beg[i.keep[k]], breaks$idx.end[i.drop[k]]))
+        pokaz('Not merged, positions would be lost:', breaks$idx.beg[i.keep[k]], breaks$idx.end[i.drop[k]],
+              'accessions:', pieces.list[[k]]$acc.lost, file=file.log.loop, echo=echo.loop)
+      }
+    }
+    if(sum(!idx.ok) > 0){
+      pokaz('Iteration', i.iter, ': pairs not merged to keep all positions', sum(!idx.ok),
+            file=file.log.loop, echo=echo.loop)
+    }
+    i.keep      <- i.keep[idx.ok]
+    i.drop      <- i.drop[idx.ok]
+    mid.list    <- mid.list[idx.ok]
+    pieces.list <- pieces.list[idx.ok]
+    if(length(i.keep) == 0) next
+
     # A break can belong to two pairs at once (A-B and B-C). Take them greedily
     # within this pass so that no break is merged twice; what is left over is
     # picked up by the next iteration, when A+B and C are neighbours. The
@@ -407,9 +487,10 @@ for(i.iter in 1:n.iter.max){
       pokaz('Chained pairs left for the next iteration', sum(!idx.take.pair),
             file=file.log.loop, echo=echo.loop)
     }
-    i.keep   <- i.keep[idx.take.pair]
-    i.drop   <- i.drop[idx.take.pair]
-    mid.list <- mid.list[idx.take.pair]
+    i.keep      <- i.keep[idx.take.pair]
+    i.drop      <- i.drop[idx.take.pair]
+    mid.list    <- mid.list[idx.take.pair]
+    pieces.list <- pieces.list[idx.take.pair]
 
     n.swallowed <- sum(lengths(mid.list))
     if(n.swallowed > 0){
@@ -423,16 +504,14 @@ for(i.iter in 1:n.iter.max){
       j.br <- i.drop[t]
       grp  <- c(i.br, mid.list[[t]], j.br)
 
-      # Positions: whoever has the longest piece gives it. Membership was checked
-      # with a tolerance, so an accession may hold a few noise nucleotides in one
-      # break and its real sequence in another; comparing lengths keeps the real
-      # one. With `i` first, ties keep the same row the pairwise version kept.
-      len.grp <- getLenAcc(v.beg[grp, , drop=FALSE], v.end[grp, , drop=FALSE])
-      sel     <- grp[max.col(t(len.grp), ties.method = "first")]
-      i.acc   <- seq_along(accessions)
+      v.beg[i.br, ] <- pieces.list[[t]]$beg
+      v.end[i.br, ] <- pieces.list[[t]]$end
+      is.merged[i.br] <- TRUE
 
-      v.beg[i.br, ] <- v.beg[cbind(sel, i.acc)]
-      v.end[i.br, ] <- v.end[cbind(sel, i.acc)]
+      # The merged row ends where the last break ended
+      for(s.f in c('raw.end', 'blk.end', 'cnt.end')){
+        flanks.raw[[s.f]][i.br, ] <- flanks.raw[[s.f]][j.br, ]
+      }
 
       len.new <- getLenAcc(v.beg[i.br, , drop=FALSE], v.end[i.br, , drop=FALSE])
 
@@ -449,6 +528,8 @@ for(i.iter in 1:n.iter.max){
     breaks <- breaks[-rows.drop,]
     v.beg  <- v.beg[-rows.drop, , drop=FALSE]
     v.end  <- v.end[-rows.drop, , drop=FALSE]
+    flanks.raw <- lapply(flanks.raw, function(m) m[-rows.drop, , drop=FALSE])
+    is.merged  <- is.merged[-rows.drop]
 
     n.merged.total <- n.merged.total + length(i.keep)
     pokaz('Iteration', i.iter, ': merged', length(i.keep),
@@ -458,6 +539,23 @@ for(i.iter in 1:n.iter.max){
 }   # end of the merging iterations
 
   pokaz('Merged in total', n.merged.total, file=file.log.loop, echo=echo.loop)
+
+  # A merged piece must not reach into the piece of another break: the same
+  # nucleotides would go into two alignments
+  if(n.merged.total > 0){
+    for(acc in accessions){
+      idx.acc <- which(v.beg[, acc] != 0)
+      if(length(idx.acc) < 2) next
+      p.min <- pmin(abs(v.beg[idx.acc, acc]), abs(v.end[idx.acc, acc]))
+      p.max <- pmax(abs(v.beg[idx.acc, acc]), abs(v.end[idx.acc, acc]))
+      ord <- order(p.min)
+      is.cross <- p.min[ord][-1] < p.max[ord][-length(ord)] - 1
+      is.cross <- is.cross & (is.merged[idx.acc][ord][-1] | is.merged[idx.acc][ord][-length(ord)])
+      if(any(is.cross)){
+        stop(paste('comb_04b: overlapping pieces after merging in accession', acc))
+      }
+    }
+  }
 
   # Nested/overlapping breaks are unrepresentable downstream: comb_10 would only
   # notice three steps later, as 'Wrong mapping: length mismatch'. Same guard
