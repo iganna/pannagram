@@ -124,63 +124,73 @@ loop.function <- function(s.comb,
   
   # ---- Cleanup ----
   pokaz('Cleanup..', file=file.log.loop, echo=echo.loop)
-  idx.nonzero = 0
-  for(acc in accessions){
+  # The survive-mask is fixed once, before any accession is compressed:
+  # after that the output holds compressed data and the mask cannot be rebuilt
+  file.nonzero = paste0(path.inter.msa, 'nonzero_', s.comb, '.rds')
+  mask.id = paste0(s.comb.id, '_mask')
+  if(mask.id %in% done.set){
+    idx.nonzero = readRDS(file.nonzero)
+  } else {
+    idx.nonzero = 0
+    for(acc in accessions){
     
-    pokaz('Accession cleanup', acc, file=file.log.loop, echo=echo.loop)
+      pokaz('Accession cleanup', acc, file=file.log.loop, echo=echo.loop)
     
-    s.acc = paste0(gr.accs.e, acc)
-    v = h5read(file.comb.in, s.acc)
-    v = v[idx.trust]
+      s.acc = paste0(gr.accs.e, acc)
+      v = h5read(file.comb.in, s.acc)
+      v = v[idx.trust]
     
-    v.init = v
+      v.init = v
 
-    clean.id = paste0(s.comb.id, '_clean_', acc)
-    if(!(clean.id %in% done.set)){
-      # Define blocks
-      for(i in 1:2){
-        v = v.init
+      clean.id = paste0(s.comb.id, '_clean_', acc)
+      if(!(clean.id %in% done.set)){
+        # Define blocks
+        for(i in 1:2){
+          v = v.init
         
-        v.idx = 1:length(v)
+          v.idx = 1:length(v)
         
-        v.idx = v.idx[v != 0]
-        v = v[v != 0]
-        v.r = rank(abs(v))
-        v.r[v < 0] = v.r[v < 0] * (-1)
-        v.b = findRuns(v.r)
+          v.idx = v.idx[v != 0]
+          v = v[v != 0]
+          v.r = rank(abs(v))
+          v.r[v < 0] = v.r[v < 0] * (-1)
+          v.b = findRuns(v.r)
         
-        v.b$v.beg = v[v.b$beg]
-        v.b$v.end = v[v.b$end]
+          v.b$v.beg = v[v.b$beg]
+          v.b$v.end = v[v.b$end]
         
-        v.b$i.beg = v.idx[v.b$beg]
-        v.b$i.end = v.idx[v.b$end]
+          v.b$i.beg = v.idx[v.b$beg]
+          v.b$i.end = v.idx[v.b$end]
         
-        v.b.remove = v.b[v.b$len <= min.block.len,]
-        if(nrow(v.b.remove) == 0) break
-        idx.rm = sequence(v.b.remove$i.end - v.b.remove$i.beg + 1L,
-                          from = v.b.remove$i.beg)
-        v.init[idx.rm] = 0
-      }
+          v.b.remove = v.b[v.b$len <= min.block.len,]
+          if(nrow(v.b.remove) == 0) break
+          idx.rm = sequence(v.b.remove$i.end - v.b.remove$i.beg + 1L,
+                            from = v.b.remove$i.beg)
+          v.init[idx.rm] = 0
+        }
       
-      suppressMessages({
-        try(h5delete(file.comb.out, s.acc), silent = TRUE)
-        h5write(v.init, file.comb.out, s.acc)
-      })
+        suppressMessages({
+          try(h5delete(file.comb.out, s.acc), silent = TRUE)
+          h5write(v.init, file.comb.out, s.acc)
+        })
 
-      markDone(clean.id, file=file.log.loop, echo=echo.loop)
-    } else {
-      # Cleaning was done in a prior run: read the CLEANED vector back from the
-      # output (already trust-subset + cleaned) so idx.nonzero -- the survive-mask
-      # for the whole combination -- is built from cleaned, not raw, data on resume.
-      v.init = h5read(file.comb.out, s.acc)
+        markDone(clean.id, file=file.log.loop, echo=echo.loop)
+      } else {
+        # Cleaning was done in a prior run: read the CLEANED vector back from the
+        # output (already trust-subset + cleaned) so idx.nonzero -- the survive-mask
+        # for the whole combination -- is built from cleaned, not raw, data on resume.
+        v.init = h5read(file.comb.out, s.acc)
+      }
+
+      idx.nonzero = idx.nonzero + (abs(v.init) > 0) * 1
     }
-
-    idx.nonzero = idx.nonzero + (abs(v.init) > 0) * 1
+    idx.nonzero = idx.nonzero > 0
+    saveRDS(idx.nonzero, file.nonzero)
+    markDone(mask.id, file=file.log.loop, echo=echo.loop)
   }
   
   # ---- Remove zeros ----
   pokaz('Remove zeros..', file=file.log.loop, echo=echo.loop)
-  idx.nonzero = idx.nonzero > 0
   # pokaz(length(idx.nonzero), sum(idx.nonzero))
   
   
