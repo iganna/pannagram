@@ -1213,8 +1213,13 @@ repeatScore <- function(s, wsize = 11, dup.cutoff = 2){
 repeatScoreVec <- function(s, wsize = 11, dup.cutoff = 2){
   # Scripts source() utils.R without library(pannagram), so reach the compiled
   # function through the installed namespace; fall back to pure R if missing.
+  # Only a missing compiled symbol (or package) means "use R"; an error of the
+  # C++ code itself (bad input, out of memory) is passed on, not hidden.
   sc <- tryCatch(pannagram:::repeatScoreVecCpp(s, wsize, dup.cutoff),
-                 error = function(e) NULL)
+                 error = function(e){
+                   if(grepl('_pannagram_repeatScoreVecCpp|no package called', conditionMessage(e))) return(NULL)
+                   stop(e)
+                 })
   if(is.null(sc)){
     return(vapply(s, repeatScore, numeric(1), wsize, dup.cutoff, USE.NAMES = FALSE))
   }
