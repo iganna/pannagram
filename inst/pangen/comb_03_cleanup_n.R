@@ -127,44 +127,54 @@ loop.function <- function(s.comb,
   
   # ---- Cleanup ----
   pokaz('Cleanup..', file=file.log.loop, echo=echo.loop)
-  r.nonzero = data.frame(beg = numeric(0), end = numeric(0))
-  for(acc in accessions){
+  # The survive-mask is fixed once, before any accession is compressed:
+  # after that the output holds compressed data and the mask cannot be rebuilt
+  file.nonzero = paste0(path.inter.msa, 'nonzero_', s.comb, '.rds')
+  mask.id = paste0(s.comb.id, '_mask')
+  if(mask.id %in% done.set){
+    r.nonzero = readRDS(file.nonzero)
+  } else {
+    r.nonzero = data.frame(beg = numeric(0), end = numeric(0))
+    for(acc in accessions){
     
-    pokaz('Accession cleanup', acc, file=file.log.loop, echo=echo.loop)
+      pokaz('Accession cleanup', acc, file=file.log.loop, echo=echo.loop)
     
-    clean.id = paste0(s.comb.id, '_clean_', acc)
-    if(!(clean.id %in% done.set)){
+      clean.id = paste0(s.comb.id, '_clean_', acc)
+      if(!(clean.id %in% done.set)){
       
-      ivl = h5IvlRead(file.comb.in, acc)
-      ivl.init = ivlCompress(ivl, r.trust)
+        ivl = h5IvlRead(file.comb.in, acc)
+        ivl.init = ivlCompress(ivl, r.trust)
       
-      # Remove short blocks; twice, because neighbours can merge after the first round
-      for(i in 1:2){
-        if(nrow(ivl.init) == 0) break
+        # Remove short blocks; twice, because neighbours can merge after the first round
+        for(i in 1:2){
+          if(nrow(ivl.init) == 0) break
         
-        # Blocks: number of positions and the span in the pangenome
-        b.len = tapply(ivl.init$len, ivl.init$block, sum)
-        b.beg = tapply(ivl.init$pan.beg, ivl.init$block, min)
-        b.end = tapply(ivlPanEnd(ivl.init), ivl.init$block, max)
+          # Blocks: number of positions and the span in the pangenome
+          b.len = tapply(ivl.init$len, ivl.init$block, sum)
+          b.beg = tapply(ivl.init$pan.beg, ivl.init$block, min)
+          b.end = tapply(ivlPanEnd(ivl.init), ivl.init$block, max)
         
-        idx.remove = b.len <= min.block.len
-        if(sum(idx.remove) == 0) break
+          idx.remove = b.len <= min.block.len
+          if(sum(idx.remove) == 0) break
         
-        ivl.init = ivlCut(ivl.init, data.frame(beg = b.beg[idx.remove], end = b.end[idx.remove]))
+          ivl.init = ivlCut(ivl.init, data.frame(beg = b.beg[idx.remove], end = b.end[idx.remove]))
+        }
+      
+        h5IvlWrite(file.comb.out, acc, ivl.init, rangesLen(r.trust))
+
+        markDone(clean.id, file=file.log.loop, echo=echo.loop)
+      } else {
+        # Cleaning was done in a prior run: read the CLEANED table back from the
+        # output, so the survive-mask for the whole combination is built from
+        # cleaned, not raw, data on resume.
+        ivl.init = h5IvlRead(file.comb.out, acc)
       }
-      
-      h5IvlWrite(file.comb.out, acc, ivl.init, rangesLen(r.trust))
 
-      markDone(clean.id, file=file.log.loop, echo=echo.loop)
-    } else {
-      # Cleaning was done in a prior run: read the CLEANED table back from the
-      # output, so the survive-mask for the whole combination is built from
-      # cleaned, not raw, data on resume.
-      ivl.init = h5IvlRead(file.comb.out, acc)
+      r.nonzero = rangesMerge(c(r.nonzero$beg, ivl.init$pan.beg), 
+                              c(r.nonzero$end, ivlPanEnd(ivl.init)))
     }
-
-    r.nonzero = rangesMerge(c(r.nonzero$beg, ivl.init$pan.beg), 
-                            c(r.nonzero$end, ivlPanEnd(ivl.init)))
+    saveRDS(r.nonzero, file.nonzero)
+    markDone(mask.id, file=file.log.loop, echo=echo.loop)
   }
   
   # ---- Remove zeros ----
