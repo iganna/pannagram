@@ -128,8 +128,9 @@ loop.function <- function(s.comb,
     if(v.idx.trust %in% h5ls(file.res)$name) {
       file.comb0 = file.res
     } else {
-      # delete file
+      # Unfinished first pair: the file is rebuilt, so its markers are void
       file.remove(file.res)
+      done.set = done.set[!startsWith(done.set, paste0(s.comb.id, '_'))]
     }
   }
 
