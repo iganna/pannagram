@@ -2,8 +2,7 @@
 import ctypes as C
 from pathlib import Path
 from math import ceil,log2
-from . import anchors,ordered,adaptive,fast,fast5,indexed
-from .fast3 import SplitScore
+from . import anchors,ordered
 
 _prefix=C.CDLL(str(Path(__file__).with_name('context_counts.so'))).prefix_bits
 _prefix.argtypes=[C.c_char_p,C.c_int,C.c_int,C.POINTER(C.c_double)]
@@ -18,6 +17,7 @@ def predict(x):
 
 def _merge(left, right, bg):
     """Keep links only if they cost less than either context-only encoding."""
+    from . import adaptive  # only the old align() needs it: a broken .so there must not break the import
     a, va = ordered.profile(left)
     b, vb = ordered.profile(right)
     bonus = [log2(1 + 1/p) for p in bg]
@@ -49,6 +49,10 @@ def _merge(left, right, bg):
 
 
 def align(seqs):
+    # The old variant of the aligner; imported here so that predict() and _prefix,
+    # which the working aligner takes from this module, do not depend on these modules
+    from . import fast,fast5,indexed
+    from .fast3 import SplitScore
     return fast.align(seqs,scorer=SplitScore,flanks=indexed.placements,
                       choose=fast5._choose,dense_factor=4,intersect=indexed.intersect,
                       merge=_merge)
