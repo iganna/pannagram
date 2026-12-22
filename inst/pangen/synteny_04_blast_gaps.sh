@@ -157,7 +157,16 @@ function process_blast_normal {
                -perc_identity "${p_ident}" \
                -xdrop_gap "${xdrop_gap}" -xdrop_gap_final "${xdrop_gap_final}" \
                -word_size "${w_size}" \
-               -max_hsps 10  >> "$file_log" 2>&1
+               -max_hsps 10  >> "$file_log" 2>&1 && status=0 || status=$?
+
+        # A failed blastn must not leave "Done": the next run would skip this batch
+        # as finished. The partial output is removed, the job (and the step) fails.
+        if [ "$status" -ne 0 ]; then
+            echo "blastn has failed with exit code ${status}" >> "$file_log"
+            rm -f "${path_gaps}${out_file}"
+            echo "synteny_04: blastn failed for ${query_file} (exit code ${status}), see ${file_log}" >&2
+            return 1
+        fi
 
         if [ -d "$log_path" ]; then
             echo "Done." >> "$file_log"
