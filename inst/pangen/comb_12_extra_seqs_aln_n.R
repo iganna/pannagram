@@ -29,7 +29,6 @@ suppressMessages({
   library(rhdf5)
   library(pannagram)
   library(igraph)
-  library(R.utils)
 })
 
 source(system.file("utils/utils.R", package = "pannagram"))
@@ -421,7 +420,7 @@ if(length(tasks) == 0){
   parallel::clusterCall(myCluster, probeAligner, extra.aligner)
 
   res = foreach(task = tasks,
-                .packages=c('rhdf5', 'crayon', 'igraph', 'pannagram', 'R.utils'))  %dopar% {
+                .packages=c('rhdf5', 'crayon', 'igraph', 'pannagram'))  %dopar% {
                   runTask(task)
                 }
   stopCluster(myCluster)
