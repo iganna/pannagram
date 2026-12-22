@@ -17,7 +17,6 @@ no_trans="F"
 purge_reps="T"
 keep_inter="F"
 extra_steps="F"
-purge_contigs="F"
 unrecognized_options=()
 step_start=0
 step_end=100
@@ -72,8 +71,8 @@ while [ $# -gt 0 ]; do
         -nchr_ref)       nchr_ref="$2"; shift 2 ;;    # in reference genome
 
         -part_len)       part_len="$2";    shift 2 ;; # fragments to which each chromosome should be cut, has a default value 1000
-        -word_size)      w_size="$2";      shift 2 ;; # blastn word_size for STEP 3 part-vs-reference search, default 20
-        -word_size_gap)  w_size_gap="$2";  shift 2 ;; # blastn word_size for STEP 7 gaps blast, default 11 (sensitive)
+        -word_size)      w_size="$2";      shift 2 ;; # blastn word_size for STEP 3 part-vs-reference search, default 28
+        -word_size_gap)  w_size_gap="$2";  shift 2 ;; # blastn word_size for STEP 7 gaps blast, default 15
         -p_ident)        p_ident="$2";     shift 2 ;; # percent of identity
         -p_ident_gap)    p_ident_gap="$2"; shift 2 ;; # percent of identity of gaps
         -max_len_gap)    max_len_gap="$2"; shift 2 ;; # Max length that can be aligned with MAFFT
@@ -88,7 +87,7 @@ while [ $# -gt 0 ]; do
             ;; 
         -rev )           flag_rev="T"; shift 1 ;;                # reverse parts
         -orf )           flag_orf="T"; shift 1 ;;                # run ORF finder
-        -purge_contigs)  purge_contigs="T"; shift 1 ;;
+        -purge_contigs)  pokaz_attention "Option -purge_contigs is deprecated and does nothing: it is removed from the chromosome-splitting step."; shift 1 ;;
         -accessions)     acc_file="$2"; shift 2 ;;               # accessions file to analyze
         -combinations)   comb_file="$2"; shift 2 ;;              # chromosomal combinations tsv file to analyze: first column - query, second column - reference(base)
         -extra)          extra_steps="T"; shift 1 ;;             # perform extra steps
