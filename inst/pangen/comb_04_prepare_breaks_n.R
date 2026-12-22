@@ -218,6 +218,18 @@ for(s.comb in pref.combinations){
     x.beg <- ivlPrevAt(ivl.acc, idx.beg)
     x.end <- ivlNextAt(ivl.acc, idx.end)
     
+    # Raw flanks for comb_04b: when it merges breaks, the pieces are rebuilt from
+    # the outer flanks, which the zeroing below would have lost.
+    # Blocks of the flanks and the number of aligned positions up to them.
+    raw.beg <- x.beg
+    raw.end <- x.end
+    blk.beg <- rep(0, length(x.beg))
+    blk.end <- rep(0, length(x.end))
+    blk.beg[x.beg != 0] <- ivlBlockAtLast(ivl.acc, abs(x.beg[x.beg != 0]))
+    blk.end[x.end != 0] <- ivlBlockAtLast(ivl.acc, abs(x.end[x.end != 0]))
+    cnt.beg <- ivlCountTo(ivl.acc, idx.beg)
+    cnt.end <- ivlCountTo(ivl.acc, idx.end - 1)
+    
     idx.no.zero <- (x.beg != 0L) & (x.end != 0L)
     
     if (any(idx.no.zero)) {
@@ -229,7 +241,10 @@ for(s.comb in pref.combinations){
     x.beg[!idx.no.zero] <- 0L
     x.end[!idx.no.zero] <- 0L
     
-    list(beg = x.beg, end = x.end)
+    list(beg = x.beg, end = x.end,
+         raw.beg = raw.beg, raw.end = raw.end,
+         blk.beg = blk.beg, blk.end = blk.end,
+         cnt.beg = cnt.beg, cnt.end = cnt.end)
   }
   
   stopCluster(cl)
@@ -241,6 +256,14 @@ for(s.comb in pref.combinations){
   
   colnames(v.beg) <- accessions
   colnames(v.end) <- accessions
+  
+  # Raw flanks (see above), one matrix per field, rows as in v.beg
+  flanks.raw <- list()
+  for(s.f in c('raw.beg', 'raw.end', 'blk.beg', 'blk.end', 'cnt.beg', 'cnt.end')){
+    flanks.raw[[s.f]] <- do.call(cbind, lapply(res, `[[`, s.f))
+    colnames(flanks.raw[[s.f]]) <- accessions
+  }
+  rmSafe(res)
   
   # -------
   pokaz('Filter...')
@@ -312,6 +335,7 @@ for(s.comb in pref.combinations){
     pokaz('Number of zero-breaks is', length(idx.zero), file=file.log.loop, echo=echo.loop)
     v.beg = v.beg[-idx.zero,,drop=FALSE]
     v.end = v.end[-idx.zero,,drop=FALSE]
+    flanks.raw = lapply(flanks.raw, function(m) m[-idx.zero,,drop=FALSE])
     breaks = breaks[-idx.zero,]
     v.len = v.len[-idx.zero,,drop=FALSE]
   }
@@ -339,10 +363,12 @@ for(s.comb in pref.combinations){
     breaks = breaks[-idx.single.extra, , drop=FALSE]
     v.beg  = v.beg[-idx.single.extra, , drop=FALSE]
     v.end  = v.end[-idx.single.extra, , drop=FALSE]
+    flanks.raw = lapply(flanks.raw, function(m) m[-idx.single.extra, , drop=FALSE])
   }
 
   pokaz("Save...")
-  all.local.objects <- c("breaks", "v.end", "v.beg", "accessions")
+  # flanks.raw and breaks.extra are for comb_04b: merged breaks are rebuilt from them
+  all.local.objects <- c("breaks", "v.end", "v.beg", "accessions", "flanks.raw", "breaks.extra")
   # The next script of this step (comb_04b) reads this one and writes the final
   # breaks_ws_<comb>.RData, so nothing here is overwritten later.
   file.ws <- file.path(path.inter.msa, paste0("breaks_ws_pre_", s.comb, ".RData"))
