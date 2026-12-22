@@ -4,6 +4,7 @@ path_features="${path_project}features/"
 path_features_msa="${path_features}alignments/"
 path_snp="$path_features/snp/"
 path_seq="$path_features/consensus/"
+path_gfa="${path_features}gfa/"
 # SV output of every alignment type but the default ('pan') lives in its own folder:
 # sv/ for pan, sv_<type>/ otherwise (same rule as seq.suff in chunk_combinations.R).
 # With one shared folder an -aln_type extra1 run overwrote the pan SVs, GFFs, families
@@ -17,7 +18,14 @@ fi
 path_sv="$path_features/sv${sv_suff}/"
 path_sv_simsearch="$path_sv/simsearch_sv_large/"
 path_gff="$path_sv/gff/"
-path_annot_res="${path_features}annotation/"
+path_inv="$path_features/inversions${sv_suff}/"
+# Annotation groups: annotation/ for pan, annotation_<type>/ otherwise, and the reference
+# of a reference-based alignment (several references share the type 'ref')
+annot_suff="${sv_suff}"
+if [ -n "${ref_pref:-}" ] && [ "${ref_pref}" != "NULL" ]; then
+    annot_suff="${annot_suff}_${ref_pref}"
+fi
+path_annot_res="${path_features}annotation${annot_suff}/"
 
 # Canonical ORF output-file names (single source of truth). Passed downstream as
 # --file.orfs to the R scripts and used as the blastp query; do not re-literal.

@@ -23,6 +23,16 @@ source "$INSTALLED_PATH/utils/chunk_paths.sh" # requires path_project variable
 
 check_dir ${path_project}
 
+if [ "$run_seq_snp" = true ]; then
+    pokaz_error "Error: -seq_snp works only in features_n"
+    exit 1
+fi
+
+if [ "$run_gfa" = true ]; then
+    pokaz_error "Error: -gfa works only in features_n"
+    exit 1
+fi
+
 # General alignment processing
 if [ "$run_blocks" = true ]; then # -blocks
     pokaz_stage "Get synteny blocks."
@@ -107,7 +117,27 @@ fi
 if [ "$run_snp_pi" = true ]; then # -snp_pi
 
     pokaz_stage "Pi diversity."
-    vcf_files=$(find "$path_snp" -type f -name "*.vcf")
+    # Only VCF-files of this alignment type and reference: snps_<i>_<j><ref><type>_pangen.vcf
+    # and the file of the accession (-snp_acc or the reference)
+    if [ "$ref_pref" == "NULL" ]; then ref_suff=''; else ref_suff="_${ref_pref}"; fi
+    if [ "$aln_type" == "pan" ]; then seq_suff=''; else seq_suff="_${aln_type}"; fi
+    vcf_tails=("_pangen.vcf")
+    acc_pi="${acc_snp}"
+    if [ -z "$acc_pi" ] && [ "$ref_pref" != "NULL" ]; then acc_pi="$ref_pref"; fi
+    if [ -n "$acc_pi" ]; then vcf_tails+=("_${acc_pi}.vcf"); fi
+
+    vcf_files=""
+    for vcf_file in "${path_snp}"snps_*.vcf; do
+        [ -f "$vcf_file" ] || continue
+        [[ "$(basename "$vcf_file")" =~ ^snps_[0-9]+_[0-9]+(.*)$ ]] || continue
+        vcf_tail="${BASH_REMATCH[1]}"
+        for t in "${vcf_tails[@]}"; do
+            if [[ "$vcf_tail" == "${ref_suff}${seq_suff}${t}" ]]; then
+                vcf_files+="${vcf_file} "
+            fi
+        done
+    done
+
     if [ -z "$vcf_files" ]; then
         echo "VCF-files are not found in $path_snp!"
         exit 1
@@ -136,11 +166,9 @@ if [ "$run_snp_pi" = true ]; then # -snp_pi
             --path.snp ${path_snp}
 
 
-        rm -f "${path_snp}"*FORMAT
-        rm -f "${path_snp}"*nosex
-        rm -f "${path_snp}"*log
-        rm -f "${path_snp}"*dist
-        rm -f "${path_snp}"*id
+        # Only the files of this VCF
+        rm -f "${output_file}.ID.FORMAT" "${output_file}.log"
+        rm -f "${vcf_file}.dist.dist" "${vcf_file}.dist.dist.id" "${vcf_file}.dist.log" "${vcf_file}.dist.nosex"
         
     done
     pokaz_message "Step -snp_pi is done!"
@@ -228,7 +256,10 @@ fi
 
 
 # SV on SVs
-if [ "$run_sv_graph" = true ] && [ ! -s "${path_sv}seq_sv_large.fasta" ]; then # -sv_graph, no large SVs
+if [ "$run_sv_graph" = true ] && [ ! -f "${path_sv}seq_sv_large.fasta" ]; then # -sv_graph, SVs were not called
+    pokaz_error "Error: file with large SVs does not exist, run -sv first: ${path_sv}seq_sv_large.fasta"
+    exit 1
+elif [ "$run_sv_graph" = true ] && [ ! -s "${path_sv}seq_sv_large.fasta" ]; then # -sv_graph, no large SVs
     pokaz_stage "Graph on SVs"
     pokaz_attention "No large SVs, step -sv_graph is skipped."
 elif [ "$run_sv_graph" = true ]; then # -sv_graph
@@ -244,6 +275,12 @@ elif [ "$run_sv_graph" = true ]; then # -sv_graph
     file_sv_large=${path_sv}seq_sv_large.fasta
     file_sv_large_on_sv=${file_sv_large%.fasta}_on_sv_blast.txt
     file_sv_large_on_sv_mv="${path_sv}nestedness_sv_large_${similarity_value}_${coverage_value}.txt"
+
+    # Table made on the previous SVs
+    if [[ -f "$file_sv_large_on_sv_mv" && "$file_sv_large_on_sv_mv" -ot "$file_sv_large" ]]; then
+        pokaz_attention "Nestedness table is older than SVs, Simsearch will be rerun."
+        rm -f "$file_sv_large_on_sv_mv"
+    fi
 
     # Tables made before -positions have no beg/end columns, the end.gap filter needs them
     if [[ -f "$file_sv_large_on_sv_mv" ]] && ! head -n 1 "$file_sv_large_on_sv_mv" | grep -qw "beg.query"; then
@@ -264,7 +301,7 @@ elif [ "$run_sv_graph" = true ]; then # -sv_graph
 
         if [ -f "${path_sv_simsearch}seq_sv_large_${similarity_value}_${coverage_value}.txt" ]; then
             mv "${path_sv_simsearch}seq_sv_large_${similarity_value}_${coverage_value}.txt" "${file_sv_large_on_sv_mv}"
-            rm -rf ${path_sv_simsearch}
+            remove_dir_if_exists "${path_sv_simsearch}"
         fi
     else
         pokaz_message "Simsearch was executed before."
@@ -328,6 +365,11 @@ if [ "$run_sv_giant_nest" = true ]; then # -sv_giant_nest
         giant_pref=${giant_pref#seq_}
         file_sv_giant_nest="${path_sv}nestedness_${giant_pref}_${similarity_value}_${coverage_value}.txt"
 
+        if [[ -f "$file_sv_giant_nest" && "$file_sv_giant_nest" -ot "$file_sv_giant" ]]; then
+            pokaz_attention "Nestedness for ${giant_pref} is older than SVs, it will be estimated again."
+            rm -f "$file_sv_giant_nest"
+        fi
+
         if [[ -f "$file_sv_giant_nest" ]]; then
             pokaz_message "Nestedness for ${giant_pref} was estimated before."
             continue
@@ -365,7 +407,7 @@ if [ "$run_sv_giant_nest" = true ]; then # -sv_giant_nest
             --similarity ${similarity_value} \
             --coverage ${coverage_value}
 
-        rm -rf ${path_sv_giant_blast}
+        remove_dir_if_exists "${path_sv_giant_blast}"
     done
 
     pokaz_message "Step -sv_giant_nest is done!"
@@ -458,6 +500,7 @@ if [ "$run_sv_sim_prot" = true ]; then # -sv_sim_prot
 
     if [ ! -f "${set_file_prot}" ]; then
         pokaz_error "File with proteins does not exist, provide an existing file."
+        exit 1
     elif [ -f "${file_sv_large_orfs}" ]; then
 
         # Define the output file
@@ -493,6 +536,7 @@ if [ "$run_sv_sim_prot" = true ]; then # -sv_sim_prot
                -num_threads "${cores}"
     else
         pokaz_error "File with ORFs does not exist, BLAST against proteins was not performed."
+        exit 1
     fi
 
 fi
@@ -505,8 +549,25 @@ if [[ "${run_sv_sim}" == "true" ]]; then  # -sv_sim
     check_missing_variable "set_file"
 
     
+    if [ ! -f "${set_file}" ]; then
+        pokaz_error "Error: file with sequences does not exist: ${set_file}"
+        exit 1
+    fi
+
     set_file_base="$(basename "${set_file%.*}")"
     file_sv_large_on_set="${path_sv}/nestedness_sv_large_on_${set_file_base}.txt"
+
+    # Results are named by the file name: two different files with one name would share them
+    set_file_abs="$(realpath "${set_file}")"
+    file_sv_sim_sources="${path_sv}.sv_sim_sources.txt"
+    set_file_prev=""
+    if [ -f "$file_sv_sim_sources" ]; then
+        set_file_prev=$(awk -F'\t' -v b="$set_file_base" '$1 == b {print $2}' "$file_sv_sim_sources" | head -n 1)
+        if [ -n "$set_file_prev" ] && [ "$set_file_prev" != "$set_file_abs" ]; then
+            pokaz_error "Error: another file with the name '${set_file_base}' was used before: ${set_file_prev}. Rename ${set_file}"
+            exit 1
+        fi
+    fi
 
     # If result already exists, write to a timestamped file instead of clobbering
     if [[ -f "$file_sv_large_on_set" ]]; then
@@ -531,11 +592,19 @@ if [[ "${run_sv_sim}" == "true" ]]; then  # -sv_sim
         -sim     "${similarity_value}" \
         -cov     "${coverage_value}"
 
-    # Expected simsearch summary file (adjust if your tool uses a different name)
-    expected_out="${path_simsearch_out}${set_file_base%%.*}_${similarity_value}_${coverage_value}.txt"
+    # The summary file written by simsearch: the folder belongs to this file with sequences only,
+    # so its name is not reconstructed from the name of the file
+    files_out=( "${path_simsearch_out}"*_${similarity_value}_${coverage_value}.txt )
+    expected_out="${path_simsearch_out}*_${similarity_value}_${coverage_value}.txt"
+    if [[ ${#files_out[@]} -eq 1 && -f "${files_out[0]}" ]]; then
+        expected_out="${files_out[0]}"
+    fi
 
     if [[ -f "${expected_out}" ]]; then
         mv -f "${expected_out}" "${file_sv_large_on_set}"
+        if [ -z "$set_file_prev" ]; then
+            printf "%s\t%s\n" "$set_file_base" "$set_file_abs" >> "$file_sv_sim_sources"
+        fi
         rm -rf "${path_simsearch_out}"
         echo "Search finished. Results saved to: ${file_sv_large_on_set}"
     else
