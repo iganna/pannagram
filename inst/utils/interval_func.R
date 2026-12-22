@@ -893,6 +893,24 @@ ivlPrevAt <- function(ivl, pos){
   return(v)
 }
 
+#' Number of non-zero positions at or before the position (`cumsum(v != 0)[pos]`)
+#' @param ivl Interval table.
+#' @param pos Pangenome positions.
+#' @export
+ivlCountTo <- function(ivl, pos){
+  n = rep(0, length(pos))
+  if((nrow(ivl) == 0) | (length(pos) == 0)) return(n)
+
+  pan.beg = as.numeric(ivl$pan.beg)
+  pan.end = ivlPanEnd(ivl)
+  len.cum = cumsum(pan.end - pan.beg + 1)
+
+  i = findInterval(pos, pan.beg)
+  idx = i > 0
+  n[idx] = len.cum[i[idx]] - (pan.end[i[idx]] - pmin(pos[idx], pan.end[i[idx]]))
+  return(n)
+}
+
 #' The first non-zero value at or after the position (`fillNext(v)[pos]`), 0 if none
 #' @param ivl Interval table.
 #' @param pos Pangenome positions.
