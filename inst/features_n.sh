@@ -283,6 +283,25 @@ if [ "$run_inv" = true ]; then # -inv
     pokaz_message "Step -inv is done!"
 fi
 
+# Plots of inversions
+if [ "$run_inv_plot" = true ]; then # -inv_plot
+    pokaz_stage "Plot inversions"
+
+    check_dir "$path_inv" || exit 1
+
+    mkdir -p $path_plots_inv
+
+    Rscript $INSTALLED_PATH/analys/inv_02_plot_n.R \
+        --path.project ${path_project} \
+        --path.inv ${path_inv} \
+        --path.figures ${path_plots_inv} \
+        --ref  ${ref_pref} \
+        --aln.type ${aln_type} \
+        --cores ${cores}
+
+    pokaz_message "Step -inv_plot is done!"
+fi
+
 # ORFs in SVs
 if [ "$run_sv_orf" = true ]; then # -sv_orf
     pokaz_stage "Get ORFs from SVs"
