@@ -11,7 +11,6 @@ dependencies:
   - numpy
   - r-processx
   - r-jsonlite
-  - pip
 
   # --- Aligners used by the script ---
   - abpoa
@@ -31,10 +30,13 @@ dependencies:
   - r-optparse
   - r-doparallel
   - r-stringi
-  - r-usethis
+  - r-stringr
+  - r-data.table
+  - r-matrix
+  - r-cowplot
+  - r-gridextra
   - r-ape
   - r-ggpubr
-  - r-pryr
   - r-ggally
   - r-network
   - r-igraph
