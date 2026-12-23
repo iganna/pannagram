@@ -25,6 +25,7 @@ run_sv_cons=false
 run_annogroup=false
 run_sv_orf=false
 run_inv=false
+run_inv_plot=false
 plot_families="F"
 acc_snp=""
 
@@ -33,7 +34,7 @@ required_params=()
 cmdline="$(basename "$0") $@"
 while [ $# -gt 0 ]; do
     case "$1" in
-        -h|-help) print_usage;                                          exit 0  ;;
+        -h|-help|--help) print_usage;                                          exit 0  ;;
         -cores)   cores="$2";                                           shift 2 ;;
         -path_in|-path_proj|-path_project) path_project="$2"; required_params+=("path_project");shift 2 ;;
         -ref)             ref_pref="$2";                                    shift 2 ;;
@@ -68,6 +69,7 @@ while [ $# -gt 0 ]; do
         -annot_snap)      annot_snap="--snap";                              shift 1 ;;
         -inv)             run_inv=true;                                     shift 1 ;;
         -inv_len)         inv_len="$2";                                     shift 2 ;;
+        -inv_plot)        run_inv_plot=true;                                shift 1 ;;
         -aln_type)        aln_type="$2";                                    shift 2 ;;
         * ) pokaz_error "Unknown parameter: $1"; 
             pokaz_attention "!!! Please check your command: ${cmdline}";
@@ -98,6 +100,7 @@ if ! $run_blocks && \
    ! $run_sv_cons && \
    ! $run_annogroup && \
    ! $run_inv && \
+   ! $run_inv_plot && \
    ! $run_sv_orf; then
     pokaz_error "Warning: no features were provided for analysis." >&2
     exit 0
