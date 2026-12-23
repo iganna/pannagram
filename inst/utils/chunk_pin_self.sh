@@ -8,7 +8,7 @@
 # with a syntax error that `bash -n` cannot reproduce, hours in.
 #
 # The launchers in $CONDA_PREFIX/bin are symlinks straight into the working tree
-# (see pannagram_checks.sh), which is deliberate - a developer edit takes effect
+# (see user.sh), which is deliberate - a developer edit takes effect
 # without a reinstall - but it means an editor save, a `git pull` or a reinstall
 # during a multi-hour run rewrites the very file that run is reading.
 #
