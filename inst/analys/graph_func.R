@@ -185,7 +185,7 @@ getGraphCommunities <- function(edges) {
 getGraphFromNestedness <- function(nestedness,
                                    cov.cutoff=NULL){
   if(is.null(cov.cutoff)){
-    cov.cutoff = round(100 * min(rowMax(nestedness.major[,c('coverage.query', 'coverage.target')])))
+    cov.cutoff = round(100 * min(rowMax(as.matrix(nestedness[,c('coverage.query', 'coverage.target')]))))
     pokazAttention("Coverage for edges was set to", cov.cutoff, "\n",
                    "If you want to use a larger cov.cutoff, please provide the parameter.")
     # 
