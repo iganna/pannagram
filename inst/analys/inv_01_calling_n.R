@@ -1,8 +1,7 @@
 # Inversions from the alignment
-# One row - one inversion: id, chr, beg.out, beg.in, end.in, end.out and the orientation
-# of every accession relative to the pangenome coordinate (1, -1, 0 - no data).
-# Nested inversions are found by positions: an accession has a nested inversion, if
-# its values in the nested row and in the enclosing row differ.
+# One row - one inversion: id, chr, beg.out, beg.in, end.in, end.out and whether every
+# accession has the inversion relative to the pangenome coordinate (-1, 1, 0 - no data).
+# Nested inversions are found by positions.
 
 suppressMessages({ library(rhdf5)
   library(foreach)
@@ -164,20 +163,21 @@ for(s.comb in s.combinations){
 
 s.header.inv = c(
   '# Inversions from the alignment: one row - one inversion',
-  '# beg.in..end.in - inverted in every accession with the inversion; beg.out..end.out - the maximal extent',
-  '# Values: orientation of the accession relative to the pangenome coordinate',
-  '#    1 - as the pangenome coordinate',
-  '#   -1 - inverted',
+  '# beg.in..end.in - inverted in every accession with the inversion; beg.out..end.out - the maximal extent;',
+  '# beg.out..beg.in and end.in..end.out - ragged ends of the inversion',
+  '# Values:',
+  '#   -1 - the accession has the inversion relative to the pangenome coordinate',
+  '#    1 - the accession has the orientation of the pangenome coordinate',
   '#    0 - no data',
-  '# Nested inversions are found by positions: an accession has a nested inversion,',
-  '# if its values in the nested row and in the enclosing row differ')
+  '# Nested inversions are found by positions; the values of a nested inversion are',
+  '# relative to the segments around it, so they do not depend on the enclosing inversion')
 
 s.header.cplx = c(
-  '# Complex rearrangements: not explained by nested inversions (e.g., transpositions)',
-  '# beg.in..end.in - the inner range of the rearranged block; beg.out..end.out - the maximal extent',
+  '# Complex rearrangements: junctions, not explained by inversions (e.g., transpositions)',
+  '# One row - one junction of two breakpoints: beg.out..beg.in and end.in..end.out',
   '# Values:',
-  '#    1 - collinear with the pangenome coordinate',
-  '#   -1 - complex rearrangement',
+  '#   -1 - the accession has the junction',
+  '#    1 - the pangenome order at a breakpoint',
   '#    0 - no data')
 
 saveInv <- function(res.list, file.out, s.header){
