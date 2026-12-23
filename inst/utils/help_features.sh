@@ -52,12 +52,17 @@ Options:
     -annot_snap                     Keep a gene with an unaligned end, moving the end inwards;
 
 
-    -inv                            Inversions: one row per inversion, the orientation of every accession
+    -inv                            features_n only: inversions, one row per inversion, the orientation of every accession
                                     relative to the pangenome coordinate (1, -1, 0 - no data);
                                     nested inversions are found by positions; complex rearrangements
                                     are saved separately (features/inversions/);
     -inv_len LEN                    With -inv: minimal length of an inversion and the tolerance
                                     of ragged ends of breakpoints (default: 1000);
+    -inv_plot                       features_n only: pictures of the inversions on the synteny plot, one per chromosome,
+                                    the accessions with an inversion are framed and labeled with the ids from the table
+                                    (plots/inversions/). Needs the table of inversions (-inv) and the synteny blocks (-blocks);
+
+    -sv_acc ACC                     Accepted for compatibility: it has no effect now;
 
     -aln_type ALN_TYPE              Set the type of alignment (default: 'pan');
 
