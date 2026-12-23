@@ -6,7 +6,7 @@
 set -e  # Exit immediately if any command fails
 
 # Check required CLI tools
-for tool in pannagram simsearch features chromotools Rscript; do
+for tool in pannagram pannagram_n features features_n simsearch chromotools Rscript; do
     if ! command -v "$tool" >/dev/null 2>&1; then
         echo "ERROR: module $tool not found."
         exit 1
