@@ -1,9 +1,10 @@
 # Inversions from the alignment: synteny blocks of every accession -> common breakpoints ->
-# segments of the pangenome -> signed permutations of segments in loci -> nested inversions
+# segments of the pangenome -> junctions of segments in every accession -> inversions
 #
-# Orientation is always relative to the pangenome coordinate, no accession is a reference.
-# The pangenome coordinate itself is not a haplotype: an inversion which all accessions
-# share relative to it is not an event and is not reported (parsimony).
+# An inversion is seen by its two junctions (tail-tail and head-head), so it does not depend
+# on other rearrangements of the accession or on its missing data. No accession is a
+# reference; an inversion which all accessions share relative to the pangenome coordinate
+# is not an event and is not reported (parsimony).
 
 # ***********************************************************************
 # ---- Blocks and breakpoints of one accession ----
@@ -188,107 +189,232 @@ invSegments <- function(ivl, core.beg, core.end, len.min){
 }
 
 # ***********************************************************************
-# ---- Nested inversions in a signed permutation ----
+# ---- Junctions of one accession ----
 
-#' Prefixes of a Signed Permutation which Cover the Smallest Labels
+#' Adjacencies of Segments in an Accession
 #'
-#' @param s Signed labels in the order of the accession; |s| are distinct.
+#' Ends of segments: the head (left end in the pangenome) of segment k is 2k-1, the tail
+#' is 2k. The ends of the chromosome are segments 0 (tail 0) and n+1 (head 2n+1).
+#' An adjacency is collinear, if it joins the tail of a segment with the head of the next
+#' present segment. Adjacencies do not depend on the orientation of the accession, only
+#' the ends of the chromosome do: they are taken in the orientation with more collinear
+#' adjacencies (the inversion of a whole chromosome is a convention of the assembly).
 #'
-#' @return Positions i: the first i elements are the labels min..min+i-1.
+#' @param dir Orientation of segments in the accession (0 - absent).
+#' @param pos Accession coordinates of segments.
+#'
+#' @return data.frame(e1, e2, coll): ends of adjacencies (e1 < e2) and whether they are
+#' collinear; NULL if no segment is present.
 #'
 #' @author Anna A. Igolkina
 #' @export
-invPrefixCuts <- function(s){
-  n = length(s)
-  return(which(cummax(abs(s)) - min(abs(s)) + 1 == seq_len(n)))
+invAdjacencies <- function(dir, pos){
+  n.seg = length(dir)
+  idx.pres = which(dir != 0)
+  if(length(idx.pres) == 0) return(NULL)
+
+  s = idx.pres[order(pos[idx.pres])]
+  d = dir[s]
+  ends = as.vector(rbind(ifelse(d > 0, 2 * s - 1, 2 * s),
+                         ifelse(d > 0, 2 * s, 2 * s - 1)))
+  # Number of present segments in 1..k is n.pres[k + 1]
+  n.pres = cumsum(c(0, dir != 0, 0))
+
+  getAdj <- function(e){
+    e = matrix(e, ncol = 2, byrow = T)
+    adj = data.frame(e1 = pmin(e[,1], e[,2]), e2 = pmax(e[,1], e[,2]))
+    u = adj$e1 / 2
+    v = (adj$e2 + 1) / 2
+    adj$coll = (adj$e1 %% 2 == 0) & (adj$e2 %% 2 == 1)
+    adj$coll[adj$coll] = (n.pres[v[adj$coll]] == n.pres[u[adj$coll] + 1])
+    return(adj)
+  }
+
+  adj = getAdj(c(0, ends, 2 * n.seg + 1))
+  adj.flip = getAdj(c(2 * n.seg + 1, ends, 0))
+  if(sum(adj.flip$coll) > sum(adj$coll)) adj = adj.flip
+  return(adj)
 }
 
 
-#' Nested Inversions in a Signed Permutation
+#' Orientation of a Range of Segments between its Neighbours
 #'
-#' The minimal set of nested (laminar) inversions which turns the identity into \code{s}.
-#' A block without prefix cuts is reversed as a whole, then the parts are processed.
-#' A block is complex (not explained by nested inversions), if it has no cuts after
-#' the reversal either, or if all its parts after the reversal are rearranged again:
-#' such a block is a transposition rather than three inversions.
+#' The range is a unit: its first and last anchors (or the strand of a single anchor) give
+#' its direction, the nearest anchors outside the outer range give the direction of the
+#' neighbourhood. Anchors are present segments not shorter than \code{len.anchor}: small
+#' pieces may be moved at the ragged ends. Nested rearrangements inside the range do not
+#' change the order of its ends.
 #'
-#' @param s Signed labels in the order of the accession; |s| is a permutation of a range.
+#' @param dir Orientation of segments in the accession (0 - absent).
+#' @param pos Accession coordinates of segments.
+#' @param len Lengths of segments.
+#' @param o1,c1,c2,o2 Segments of the outer range and of the core.
+#' @param len.anchor Minimal length of an anchor.
 #'
-#' @return A list with \code{ev} and \code{cplx}: data.frame(lo, hi) of labels of
-#' inversions and of complex blocks.
+#' @return -1 - the core is inverted between the neighbours, 1 - collinear with them,
+#' 0 - no data or the core is not between the neighbours.
 #'
 #' @author Anna A. Igolkina
 #' @export
-invDecompose <- function(s){
-  ev = data.frame(lo = numeric(0), hi = numeric(0))
-  cplx = ev
-  n = length(s)
-  if(n == 0) return(list(ev = ev, cplx = cplx))
+invUnit <- function(dir, pos, len, o1, c1, c2, o2, len.anchor){
+  idx.pres = which(dir != 0)
+  k = idx.pres[(idx.pres >= c1) & (idx.pres <= c2)]
+  if(length(k) == 0) return(0)
+  k.anchor = k[len[k] >= len.anchor]
+  if(length(k.anchor) > 0) k = k.anchor
 
-  lo = min(abs(s))
-  hi = max(abs(s))
-  if(n == 1){
-    if(s < 0) ev = data.frame(lo = lo, hi = hi)
-    return(list(ev = ev, cplx = cplx))
+  idx.anchor = idx.pres[len[idx.pres] >= len.anchor]
+  k.l = idx.anchor[idx.anchor < o1]
+  k.r = idx.anchor[idx.anchor > o2]
+  if(length(k.l) == 0) k.l = idx.pres[idx.pres < o1]
+  if(length(k.r) == 0) k.r = idx.pres[idx.pres > o2]
+  k.l = tail(k.l, 1)
+  k.r = head(k.r, 1)
+  if(length(c(k.l, k.r)) == 0) return(0)
+
+  k.ends = c(k[1], k[length(k)])
+  if(length(k) == 1){
+    d.core = dir[k]
+  } else {
+    d.core = sign(pos[k.ends[2]] - pos[k.ends[1]])
   }
 
-  # Parts of the block
-  getParts <- function(s.part){
-    cuts = invPrefixCuts(s.part)
-    return(split(s.part, rep(seq_along(cuts), diff(c(0, cuts)))))
-  }
-  isIdentity <- function(s.part){
-    return(all(s.part > 0) & all(diff(s.part) == 1))
-  }
-
-  parts = getParts(s)
-  if(length(parts) == 1){
-    s.rev = -rev(s)
-    parts = getParts(s.rev)
-    n.rearr = sum(!sapply(parts, isIdentity))
-    if((length(parts) == 1) | (n.rearr == length(parts))){
-      cplx = data.frame(lo = lo, hi = hi)
-      return(list(ev = ev, cplx = cplx))
+  if((length(k.l) == 1) & (length(k.r) == 1)){
+    p.lo = min(pos[c(k.l, k.r)])
+    p.hi = max(pos[c(k.l, k.r)])
+    if(any(pos[k.ends] < p.lo) | any(pos[k.ends] > p.hi)) return(0)
+    d.flank = sign(pos[k.r] - pos[k.l])
+  } else {
+    # One neighbour (the end of the chromosome): its side of the core
+    p.core = mean(pos[k.ends])
+    if(length(k.l) == 1){
+      d.flank = sign(p.core - pos[k.l])
+    } else {
+      d.flank = sign(pos[k.r] - p.core)
     }
-    ev = data.frame(lo = lo, hi = hi)
   }
-
-  for(s.part in parts){
-    x = invDecompose(s.part)
-    ev = rbind(ev, x$ev)
-    cplx = rbind(cplx, x$cplx)
-  }
-  return(list(ev = ev, cplx = cplx))
+  return(ifelse(d.core == d.flank, 1, -1))
 }
 
 
-#' Orientation of Label Ranges in an Accession
+#' Inversions of an Accession from its Junctions
 #'
-#' The orientation of a range as a unit, relative to the pangenome coordinate: the sign
-#' of a one-label range, or whether the smallest and the largest present labels go in
-#' the reverse order. 0 - not enough data.
+#' An inversion of segments [i, j] has two junctions: the tail of the left neighbour with
+#' the tail of j, and the head of i with the head of the right neighbour (with the other
+#' end of a neighbour, if it is inverted as well: adjacent inversions). The ends of an
+#' inversion are often ragged: small pieces at the breakpoints are rearranged again.
+#' So a tail-tail junction and a head-head junction make an inversion, if their ranges
+#' share the core, the rest (breakpoint regions) is at most \code{frac.ragged} of the core,
+#' and the core is reversed relative to the segments around (otherwise it is a small piece,
+#' which is moved and inverted, not an inversion of the core).
 #'
-#' @param dir Orientation of labels 1..n in the accession (0 - absent).
-#' @param rnk Rank of labels in the accession coordinates (NA - absent).
-#' @param lo First labels of ranges.
-#' @param hi Last labels of ranges.
+#' @param dir Orientation of segments in the accession (0 - absent).
+#' @param pos Accession coordinates of segments.
+#' @param adj Adjacencies after \code{invAdjacencies}.
+#' @param seg.beg Begins of segments in the pangenome.
+#' @param seg.end Ends of segments in the pangenome.
+#' @param frac.ragged Maximal length of breakpoint regions relative to the core.
 #'
-#' @return Vector of 1, -1 and 0.
+#' @return A list with \code{inv}: data.frame(o1, c1, c2, o2): segments of the outer range
+#' and of the core of inversions; and \code{used}: adjacencies explained by the inversions.
 #'
 #' @author Anna A. Igolkina
 #' @export
-invOrient <- function(dir, rnk, lo, hi){
-  res = rep(0, length(lo))
-  for(i in seq_along(lo)){
-    if(lo[i] == hi[i]){
-      res[i] = dir[lo[i]]
-      next
-    }
-    l.pres = which(dir[lo[i]:hi[i]] != 0) + lo[i] - 1
-    if(length(l.pres) < 2) next
-    res[i] = sign(rnk[max(l.pres)] - rnk[min(l.pres)])
+invJunctions <- function(dir, pos, adj, seg.beg, seg.end, frac.ragged){
+  inv = data.frame(o1 = numeric(0), c1 = numeric(0), c2 = numeric(0), o2 = numeric(0))
+  used = rep(FALSE, nrow(adj))
+  res.empty = list(inv = inv, used = used)
+
+  # Left junction of an inversion [.., v]: the tail of v with an end of a segment u < v
+  # (the tail of u, or its head, if u is inverted too: adjacent inversions);
+  # right junction of an inversion [x, ..]: the head of x with an end of a segment y > x
+  s1 = ceiling(adj$e1 / 2)
+  s2 = ceiling(adj$e2 / 2)
+  idx.tt = which((adj$e2 %% 2 == 0) & (s1 < s2))
+  idx.hh = which((adj$e1 %% 2 == 1) & (s1 < s2))
+  if((length(idx.tt) == 0) | (length(idx.hh) == 0)) return(res.empty)
+
+  # Pairs of a left junction (u, v): range [u+1, v], and a right junction (x, y): range [x, y-1]
+  p = expand.grid(i.tt = idx.tt, i.hh = idx.hh)
+  p = p[p$i.tt != p$i.hh,,drop=F]
+  u = s1[p$i.tt]
+  v = s2[p$i.tt]
+  x = s1[p$i.hh]
+  y = s2[p$i.hh]
+  # The neighbour is an adjacent inversion: it starts (ends) right at the breakpoint
+  n.seg = length(dir)
+  seg.pres = c(0, which(dir != 0), n.seg + 1)
+  pres.after = seg.pres[findInterval(v, seg.pres) + 1]
+  pres.before = seg.pres[findInterval(x - 1, seg.pres)]
+  y = ifelse(adj$e2[p$i.hh] %% 2 == 0, pmin(y, pres.after), y)
+  u = ifelse(adj$e1[p$i.tt] %% 2 == 1, pmax(u, pres.before), u)
+  p$c1 = pmax(u + 1, x)
+  p$c2 = pmin(v, y - 1)
+  p$o1 = pmin(u + 1, x)
+  p$o2 = pmax(v, y - 1)
+  p = p[p$c1 <= p$c2,,drop=F]
+  if(nrow(p) == 0) return(res.empty)
+
+  # Lengths by present segments: absent ones are not ragged ends, they make the breakpoint
+  # uncertain only
+  is.pres = c(dir != 0, TRUE)
+  pres.next = rev(cummin(rev(ifelse(is.pres, seq_len(n.seg + 1), Inf))))
+  pres.prev = cummax(ifelse(is.pres, seq_len(n.seg + 1), 0))
+  p = p[pres.next[p$c1] <= pres.prev[p$c2],,drop=F]
+  if(nrow(p) == 0) return(res.empty)
+  o1 = pres.next[p$o1]
+  c1 = pres.next[p$c1]
+  c2 = pres.prev[p$c2]
+  o2 = pres.prev[p$o2]
+  p$len.core = seg.end[c2] - seg.beg[c1] + 1
+  p$len.ragged = (seg.beg[c1] - seg.beg[o1]) + (seg.end[o2] - seg.end[c2])
+  # Present length outside the core: up to the ragged ends, the inversion of the whole
+  # chromosome is not an event
+  len.cum = c(0, cumsum((seg.end - seg.beg + 1) * (dir != 0)))
+  len.out = len.cum[c1] + (len.cum[n.seg + 1] - len.cum[c2 + 1])
+  p = p[(p$len.ragged <= frac.ragged * p$len.core) &
+        (len.out > frac.ragged * p$len.core),,drop=F]
+  if(nrow(p) == 0) return(res.empty)
+
+  # The core is inverted between the segments around the inversion; anchors are segments
+  # larger than small pieces at the ragged ends
+  len.seg = seg.end - seg.beg + 1
+  p = p[mapply(function(o1, c1, c2, o2, len.core)
+                 invUnit(dir, pos, len.seg, o1, c1, c2, o2, frac.ragged / 10 * len.core) == -1,
+               p$o1, p$c1, p$c2, p$o2, p$len.core),,drop=F]
+  if(nrow(p) == 0) return(res.empty)
+
+  # Every junction is in one inversion: the least ragged pairs first
+  # (a junction between adjacent inversions is the left one of an inversion and the right
+  # one of another)
+  p = p[order(p$len.ragged, -p$len.core),,drop=F]
+  p = p[!duplicated(p$i.tt),,drop=F]
+  p = p[!duplicated(p$i.hh),,drop=F]
+
+  # Inversions of one genome, seen by their junctions, are nested or disjoint: crossing
+  # ones are a complex rearrangement
+  n = nrow(p)
+  idx.cross = rep(FALSE, n)
+  for(i in seq_len(n)){
+    idx.cross[i] = any(((p$c1 < p$c1[i]) & (p$c2 >= p$c1[i]) & (p$c2 < p$c2[i])) |
+                       ((p$c1 > p$c1[i]) & (p$c1 <= p$c2[i]) & (p$c2 > p$c2[i])))
   }
-  return(res)
+  p = p[!idx.cross,,drop=F]
+  if(nrow(p) == 0) return(res.empty)
+
+  inv = p[, c('o1', 'c1', 'c2', 'o2')]
+  rownames(inv) = NULL
+
+  # Explained junctions: the pairs and the ones inside the breakpoint regions
+  used[c(p$i.tt, p$i.hh)] = TRUE
+  for(i in seq_len(nrow(inv))){
+    inLeft = function(s) (s >= inv$o1[i] - 1) & (s <= inv$c1[i])
+    inRight = function(s) (s >= inv$c2[i]) & (s <= inv$o2[i] + 1)
+    used = used | ((inLeft(s1) | inRight(s1)) & (inLeft(s2) | inRight(s2)))
+  }
+  used = used & !adj$coll
+
+  return(list(inv = inv, used = used))
 }
 
 # ***********************************************************************
@@ -296,178 +422,193 @@ invOrient <- function(dir, rnk, lo, hi){
 
 #' Inversions on one Chromosome
 #'
-#' The inversion of a whole chromosome is a convention of the assembly: an accession,
-#' which needs it relative to the pangenome coordinate, is flipped.
+#' Segments of the pangenome between common breakpoints -> junctions of every accession ->
+#' inversions of accessions -> inversions shared by accessions. Inversions of accessions
+#' are one inversion, if their cores overlap and their ends differ by at most
+#' \code{frac.ragged} of the core (ragged ends); an accession is in one inversion once.
+#' An accession has the inversion (-1) or has the core in the orientation of the segments
+#' around (1); 0 - no data. Only inversions, in which accessions differ, are reported.
+#' Junctions, which are not explained by inversions, are complex rearrangements.
 #'
 #' @param blocks.list Named list of interval tables after \code{invBlocks}, one per accession.
 #' @param len.pan Length of the pangenome.
 #' @param len.min Minimal length of a block.
 #' @param tol Tolerance of ragged ends of breakpoints, bp.
+#' @param frac.ragged Maximal length of ragged ends relative to the inverted core.
 #'
-#' @return A list with \code{inv} and \code{cplx}: data.frame(beg.out, beg.in, end.in,
-#' end.out, <accessions>). For inversions values are the orientation relative to the
-#' pangenome coordinate (1, -1, 0 - no data); for complex blocks 1 - collinear,
-#' -1 - complex rearrangement, 0 - no data.
-#' The inner range is inverted in every accession with the inversion, the outer
-#' range is the maximal extent.
+#' @return A list with \code{inv} and \code{cplx}. Inversions: data.frame(beg.out, beg.in,
+#' end.in, end.out, <accessions>): the inner range is inverted in every accession with the
+#' inversion, the outer range is the maximal extent. Complex rearrangements: one row - one
+#' junction; beg.out..beg.in and end.in..end.out are the two breakpoints; -1 - the accession
+#' has the junction, 1 - the pangenome order at a breakpoint, 0 - no data.
 #'
 #' @author Anna A. Igolkina
 #' @export
-invCall <- function(blocks.list, len.pan, len.min, tol){
+invCall <- function(blocks.list, len.pan, len.min, tol, frac.ragged = 0.1){
 
   accessions = names(blocks.list)
   n.acc = length(accessions)
   inv.empty = data.frame(beg.out = numeric(0), beg.in = numeric(0),
                          end.in = numeric(0), end.out = numeric(0))
   for(acc in accessions) inv.empty[[acc]] = numeric(0)
-  res.empty = list(inv = inv.empty, cplx = inv.empty)
+  res = list(inv = inv.empty, cplx = inv.empty)
 
-  # ---- Common breakpoints ----
+  # ---- Common breakpoints and segments ----
   brk = do.call(rbind, lapply(blocks.list, invBreaks))
-  if(is.null(brk) || nrow(brk) == 0) return(res.empty)
+  if(is.null(brk) || nrow(brk) == 0) return(res)
   cl = invClusters(brk, tol)
 
-  core.beg = c(1, cl$b.hi)
-  core.end = c(cl$a.lo, len.pan)
-  n.seg = length(core.beg)
+  seg.beg = c(1, cl$b.hi)
+  seg.end = c(cl$a.lo, len.pan)
+  n.seg = length(seg.beg)
+  len.seg = seg.end - seg.beg + 1
 
-  # ---- Accessions in segments ----
+  # ---- Junctions and inversions of accessions ----
   seg.dir = matrix(0, n.seg, n.acc, dimnames = list(NULL, accessions))
-  seg.rnk = matrix(NA, n.seg, n.acc, dimnames = list(NULL, accessions))
+  seg.pos = seg.dir
+  adj.acc = list()
+  inv.acc = list()
+  cplx.acc = list()
   for(acc in accessions){
-    x = invSegments(blocks.list[[acc]], core.beg, core.end, len.min)
-    idx.pres = which(x$dir != 0)
-    if(length(idx.pres) == 0) next
-    x.rnk = rank(x$pos[idx.pres])
-
-    # Parsimony: the inversion of the whole chromosome is free (a convention of the
-    # assembly). If the accession needs it, the accession is flipped.
-    s = idx.pres[order(x.rnk)] * x$dir[idx.pres[order(x.rnk)]]
-    s = match(abs(s), sort(abs(s))) * sign(s)
-    n.pres = length(s)
-    if((n.pres > 1) && (invPrefixCuts(s)[1] == n.pres) && (invPrefixCuts(-rev(s))[1] < n.pres)){
-      x$dir = -x$dir
-      x.rnk = n.pres + 1 - x.rnk
-    }
+    x = invSegments(blocks.list[[acc]], seg.beg, seg.end, len.min)
     seg.dir[, acc] = x$dir
-    seg.rnk[idx.pres, acc] = x.rnk
+    seg.pos[, acc] = x$pos
+    adj = invAdjacencies(x$dir, x$pos)
+    if(is.null(adj)) next
+    adj.acc[[acc]] = adj
+    x = invJunctions(x$dir, x$pos, adj, seg.beg, seg.end, frac.ragged)
+    if(nrow(x$inv) > 0) inv.acc[[acc]] = cbind(acc = acc, x$inv)
+    idx.cplx = !adj$coll & !x$used
+    if(any(idx.cplx)) cplx.acc[[acc]] = cbind(acc = acc, adj[idx.cplx, c('e1', 'e2')])
   }
 
-  # ---- Loci: cuts, valid for all accessions ----
-  idx.cut = rep(TRUE, n.seg)
-  for(acc in accessions){
-    idx.pres = seg.dir[, acc] != 0
-    r.max = cummax(ifelse(idx.pres, seg.rnk[, acc], 0))
-    idx.cut = idx.cut & (r.max == cumsum(idx.pres))
+  # Pangenome order of an accession at breakpoints: a collinear adjacency over a cluster
+  isPanAt <- function(acc, k1, k2){
+    adj = adj.acc[[acc]]
+    if(is.null(adj)) return(FALSE)
+    adj = adj[adj$coll,,drop=F]
+    u = adj$e1 / 2
+    v = (adj$e2 + 1) / 2
+    return(any((u <= k2) & (v > k1)))
   }
-  idx.cut[n.seg] = TRUE
-  locus.end = which(idx.cut)
-  locus.beg = c(1, locus.end[-length(locus.end)] + 1)
 
-  # ---- Events in loci ----
-  res.inv = list()
-  res.cplx = list()
-  for(i.loc in seq_along(locus.beg)){
-    k = locus.beg[i.loc]:locus.end[i.loc]
-    n = length(k)
-    l.dir = seg.dir[k,,drop=F]
-    l.rnk = seg.rnk[k,,drop=F]
-    if(all(l.dir >= 0) & (n == 1)) next
+  # Positions at breakpoints: cluster k is between segments k and k+1; 0 and n.seg - the ends
+  # of the chromosome. Left breakpoints: the first position after it, the most outer and
+  # the most inner; right breakpoints: the last position before it, inner and outer.
+  firstOut <- function(k) ifelse(k == 0, 1, cl$a.lo[pmax(k, 1)] + 1)
+  firstIn  <- function(k) ifelse(k == 0, 1, cl$b.hi[pmax(k, 1)])
+  lastIn   <- function(k) ifelse(k == n.seg, len.pan, cl$a.lo[pmin(k, n.seg - 1)])
+  lastOut  <- function(k) ifelse(k == n.seg, len.pan, cl$b.hi[pmin(k, n.seg - 1)] - 1)
 
-    # Signed permutations of accessions
-    s.acc = list()
-    for(acc in accessions){
-      idx.pres = which(l.dir[, acc] != 0)
-      idx.ord = idx.pres[order(l.rnk[idx.pres, acc])]
-      s.acc[[acc]] = idx.ord * l.dir[idx.ord, acc]
-    }
-    if(all(sapply(s.acc, function(s) all(s > 0) & all(diff(s) > 0)))) next
+  # ---- Shared inversions ----
+  if(length(inv.acc) > 0){
+    x = do.call(rbind, inv.acc)
+    x$ob = seg.beg[x$o1]
+    x$cb = seg.beg[x$c1]
+    x$ce = seg.end[x$c2]
+    x$oe = seg.end[x$o2]
+    x$len = x$ce - x$cb + 1
+    x = x[order(-x$len),,drop=F]
 
-    # Haplotypes: the present segments of an accession are renumbered, the labels of
-    # events are taken back
-    hap.acc = sapply(s.acc, paste, collapse = ' ')
-    ev.hap = list()
-    cplx.hap = list()
-    for(hap in unique(hap.acc)){
-      s = as.numeric(strsplit(hap, ' ')[[1]])
-      if(length(s) == 0) next
-      l.pres = sort(abs(s))
-      x = invDecompose(match(abs(s), l.pres) * sign(s))
-      ev.hap[[hap]] = paste(l.pres[x$ev$lo], l.pres[x$ev$hi])
-      cplx.hap[[hap]] = paste(l.pres[x$cplx$lo], l.pres[x$cplx$hi])
-    }
-
-    # Orientation of events; an accession has no data on events, which cross its complex
-    # block or lie inside it: e.g. a transposition is not a pair of inversions
-    getOrient <- function(acc, lab){
-      res = invOrient(l.dir[, acc], l.rnk[, acc], lab[,1], lab[,2])
-      x = cplx.hap[[hap.acc[acc]]]
-      if(length(x) == 0) return(res)
-      c.lab = matrix(as.numeric(unlist(strsplit(x, ' '))), ncol = 2, byrow = T)
-      for(i in seq_len(nrow(c.lab))){
-        idx.cross = (lab[,1] <= c.lab[i,2]) & (lab[,2] >= c.lab[i,1])
-        idx.encl = (lab[,1] <= c.lab[i,1]) & (lab[,2] >= c.lab[i,2]) &
-                   ((lab[,1] != c.lab[i,1]) | (lab[,2] != c.lab[i,2]))
-        res[idx.cross & !idx.encl] = 0
+    # Greedy: the largest inversions first
+    g = data.frame(ob = numeric(0), cb = numeric(0), ce = numeric(0), oe = numeric(0),
+                   o1 = numeric(0), c1 = numeric(0), c2 = numeric(0), o2 = numeric(0))
+    g.acc = list()
+    for(i in seq_len(nrow(x))){
+      # Distances between the ragged ends
+      d.max = frac.ragged * pmin(x$len[i], g$ce - g$cb + 1)
+      d.beg = pmax(0, x$ob[i] - g$cb, g$ob - x$cb[i])
+      d.end = pmax(0, x$ce[i] - g$oe, g$ce - x$oe[i])
+      k = which((d.beg <= d.max) & (d.end <= d.max) &
+                (pmax(x$cb[i], g$cb) < pmin(x$ce[i], g$ce)) &
+                !vapply(g.acc, function(a) x$acc[i] %in% a, logical(1)))
+      if(length(k) == 0){
+        g = rbind(g, x[i, colnames(g)])
+        g.acc[[nrow(g)]] = x$acc[i]
+        next
       }
-      return(res)
+      k = k[1]
+      g.acc[[k]] = c(g.acc[[k]], x$acc[i])
+      g$ob[k] = min(g$ob[k], x$ob[i]); g$o1[k] = min(g$o1[k], x$o1[i])
+      g$cb[k] = max(g$cb[k], x$cb[i]); g$c1[k] = max(g$c1[k], x$c1[i])
+      g$ce[k] = min(g$ce[k], x$ce[i]); g$c2[k] = min(g$c2[k], x$c2[i])
+      g$oe[k] = max(g$oe[k], x$oe[i]); g$o2[k] = max(g$o2[k], x$o2[i])
     }
 
-    # Parsimony: an event is reported if accessions differ by it.
-    # An accession has the event, if the orientation of the event and of the smallest
-    # enclosing one differ; it works with absent segments as well.
-    ev.all = unique(unlist(ev.hap))
-    ev.keep = c()
-    if(length(ev.all) > 0){
-      ev.lab = matrix(as.numeric(unlist(strsplit(ev.all, ' '))), ncol = 2, byrow = T)
-      ev.parent = rep(0, length(ev.all))
-      for(i in seq_along(ev.all)){
-        idx = which((ev.lab[,1] <= ev.lab[i,1]) & (ev.lab[,2] >= ev.lab[i,2]) &
-                    ((ev.lab[,1] != ev.lab[i,1]) | (ev.lab[,2] != ev.lab[i,2])))
-        if(length(idx) > 0) ev.parent[i] = idx[which.min(ev.lab[idx,2] - ev.lab[idx,1])]
-      }
-      ev.orient = sapply(accessions, function(acc) getOrient(acc, ev.lab))
-      ev.orient = matrix(ev.orient, nrow = length(ev.all))
-      ev.orient.parent = rbind(ev.orient, 1)[ifelse(ev.parent == 0, length(ev.all) + 1, ev.parent),,drop=F]
-      has.ev = ev.orient * ev.orient.parent
-      idx.keep = (rowSums(has.ev == -1) > 0) & (rowSums(has.ev == 1) > 0)
-      ev.keep = ev.all[idx.keep]
-    }
-
-    getRows <- function(ev.set){
-      if(length(ev.set) == 0) return(NULL)
-      ev.lab = matrix(as.numeric(unlist(strsplit(ev.set, ' '))), ncol = 2, byrow = T)
-      k.lo = k[ev.lab[,1]]
-      k.hi = k[ev.lab[,2]]
-      rows = data.frame(beg.out = ifelse(k.lo > 1, cl$a.lo[pmax(k.lo - 1, 1)] + 1, 1),
-                        beg.in  = ifelse(k.lo > 1, cl$b.hi[pmax(k.lo - 1, 1)], 1),
-                        end.in  = ifelse(k.hi < n.seg, cl$a.lo[pmin(k.hi, nrow(cl))], len.pan),
-                        end.out = ifelse(k.hi < n.seg, cl$b.hi[pmin(k.hi, nrow(cl))] - 1, len.pan))
-      return(list(rows = rows, lab = ev.lab))
-    }
-
-    x = getRows(ev.keep)
-    if(!is.null(x)){
+    # Values: carriers; others - the core collinear with its neighbours and not inverted
+    # relative to the segments around the ragged ends
+    V = matrix(0, nrow(g), n.acc, dimnames = list(NULL, accessions))
+    for(k in seq_len(nrow(g))){
       for(acc in accessions){
-        x$rows[[acc]] = getOrient(acc, x$lab)
+        if(acc %in% g.acc[[k]]){
+          V[k, acc] = -1
+          next
+        }
+        d = seg.dir[, acc]
+        p = seg.pos[, acc]
+        len.anchor = frac.ragged / 10 * (g$ce[k] - g$cb[k] + 1)
+        if((invUnit(d, p, len.seg, g$c1[k], g$c1[k], g$c2[k], g$c2[k], len.anchor) == 1) &
+           (invUnit(d, p, len.seg, g$o1[k], g$c1[k], g$c2[k], g$o2[k], len.anchor) != -1)) V[k, acc] = 1
       }
-      res.inv[[length(res.inv) + 1]] = x$rows
     }
 
-    cplx.all = unique(unlist(cplx.hap))
-    x = getRows(cplx.all)
-    if(!is.null(x)){
-      for(acc in accessions){
-        n.pres = sapply(seq_along(cplx.all), function(i) sum(l.dir[x$lab[i,1]:x$lab[i,2], acc] != 0))
-        x$rows[[acc]] = ifelse(cplx.all %in% cplx.hap[[hap.acc[acc]]], -1, ifelse(n.pres > 0, 1, 0))
-      }
-      res.cplx[[length(res.cplx) + 1]] = x$rows
-    }
+    rows = data.frame(beg.out = firstOut(g$o1 - 1), beg.in = firstIn(g$c1 - 1),
+                      end.in = lastIn(g$c2), end.out = lastOut(g$o2))
+    rows = cbind(rows, V)
+    idx.keep = (rowSums(V == -1) > 0) & (rowSums(V == 1) > 0)
+    res$inv = rows[idx.keep,,drop=F]
   }
 
-  res = res.empty
-  if(length(res.inv) > 0) res$inv = do.call(rbind, res.inv)
-  if(length(res.cplx) > 0) res$cplx = do.call(rbind, res.cplx)
+  # ---- Complex rearrangements: junctions not explained by inversions ----
+  if(length(cplx.acc) > 0){
+    x = do.call(rbind, cplx.acc)
+    # Breakpoint of an end: clusters between the segment and the neighbouring present one
+    getRange <- function(acc, e){
+      idx.pres = c(0, which(seg.dir[, acc] != 0), n.seg + 1)
+      s = ceiling(e / 2)
+      if(e %% 2 == 0) return(c(s, idx.pres[match(s, idx.pres) + 1] - 1))
+      return(c(idx.pres[match(s, idx.pres) - 1], s - 1))
+    }
+    r1 = t(mapply(getRange, x$acc, x$e1))
+    r2 = t(mapply(getRange, x$acc, x$e2))
+    x = data.frame(acc = x$acc, type = (x$e1 %% 2) * 2 + (x$e2 %% 2),
+                   a1 = r1[,1], a2 = r1[,2], b1 = r2[,1], b2 = r2[,2])
+    x = x[order(x$a1, x$b1),,drop=F]
+
+    g = data.frame(type = numeric(0), a1 = numeric(0), a2 = numeric(0), b1 = numeric(0), b2 = numeric(0))
+    g.acc = list()
+    for(i in seq_len(nrow(x))){
+      k = which((g$type == x$type[i]) & (g$a1 <= x$a2[i]) & (g$a2 >= x$a1[i]) &
+                (g$b1 <= x$b2[i]) & (g$b2 >= x$b1[i]))
+      if(length(k) == 0){
+        g = rbind(g, x[i, colnames(g)])
+        g.acc[[nrow(g)]] = x$acc[i]
+        next
+      }
+      k = k[1]
+      g.acc[[k]] = union(g.acc[[k]], x$acc[i])
+      g$a1[k] = max(g$a1[k], x$a1[i]); g$a2[k] = min(g$a2[k], x$a2[i])
+      g$b1[k] = max(g$b1[k], x$b1[i]); g$b2[k] = min(g$b2[k], x$b2[i])
+    }
+
+    V = matrix(0, nrow(g), n.acc, dimnames = list(NULL, accessions))
+    for(k in seq_len(nrow(g))){
+      for(acc in accessions){
+        if(acc %in% g.acc[[k]]) {
+          V[k, acc] = -1
+        } else if(isPanAt(acc, g$a1[k], g$a2[k]) | isPanAt(acc, g$b1[k], g$b2[k])) {
+          V[k, acc] = 1
+        }
+      }
+    }
+
+    rows = data.frame(beg.out = firstOut(g$a1), beg.in = firstIn(g$a2),
+                      end.in = lastIn(g$b1), end.out = lastOut(g$b2))
+    rows = cbind(rows, V)
+    idx.keep = (rowSums(V == -1) > 0) & (rowSums(V == 1) > 0)
+    res$cplx = rows[idx.keep,,drop=F]
+  }
+
   for(s in c('inv', 'cplx')){
     res[[s]] = res[[s]][order(res[[s]]$beg.out, -res[[s]]$end.out),,drop=F]
     rownames(res[[s]]) = NULL
