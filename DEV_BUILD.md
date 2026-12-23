@@ -13,12 +13,13 @@
     * Run `./user.sh` to build R package normally and create symlinks to `bash` scripts
 
         or
-    * Run `./developer.sh` to build R package in a quick way (no documentation) and create symlinks to `bash` scripts
+    * Run `./user.sh -quick` to build R package in a quick way (no documentation) and create symlinks to `bash` scripts.
+      NAMESPACE is not regenerated in this mode: after adding an `@export`, run the full `./user.sh`
 
 ## Editing the scripts while a job is running
 
 `$CONDA_PREFIX/bin/pannagram`, `features`, `simsearch` and the rest are **symlinks
-into this working tree** (`pannagram_checks.sh`), so an edit takes effect without a
+into this working tree** (`user.sh`), so an edit takes effect without a
 reinstall. Bash, however, reads a script incrementally, keeping a byte offset in the
 file: rewriting it under a running job shifts those offsets and the interpreter
 resumes mid-line, dying with a syntax error that `bash -n` cannot reproduce - or,
