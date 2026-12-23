@@ -306,8 +306,13 @@ dotgrid <- function(seq1, seq2, wsize, nmatch.range = NULL, nrow = 1) {
 dotHits <- function(seq1, seq2, wsize, nmatch){
   # Scripts source() this file without library(pannagram), so reach the compiled
   # function through the installed namespace; fall back to pure R if missing.
+  # Only a missing compiled symbol (or package) means "use R"; an error of the
+  # C++ code itself (bad input, out of memory) is passed on, not hidden.
   res <- tryCatch(pannagram:::dotHitsCpp(seq1, seq2, wsize, nmatch),
-                  error = function(e) NULL)
+                  error = function(e){
+                    if(grepl('_pannagram_dotHitsCpp|no package called', conditionMessage(e))) return(NULL)
+                    stop(e)
+                  })
   if(is.null(res)){
     return(mxComp(toupper(seq2mx(seq1, wsize)), toupper(seq2mx(seq2, wsize)), wsize, nmatch))
   }
