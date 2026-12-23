@@ -50,6 +50,7 @@ path_plots_snp="${path_plots}snp/"
 path_plots_sv="${path_plots}sv${sv_suff}/"
 path_plots_synteny="${path_plots}synteny_pan/"
 path_plots_pairwise="${path_plots}synteny_ref/"
+path_plots_inv="${path_plots}inversions${sv_suff}/"
 
 
 function check_dir() {
