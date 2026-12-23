@@ -78,6 +78,11 @@ min_piece="${min_piece:-30}"
 FASTGA_MAX_T=32
 cores_ga=$(( cores < FASTGA_MAX_T ? cores : FASTGA_MAX_T ))
 
+# FastGA and GIXmake sometimes crash (segmentation fault, a race between their threads),
+# and the same command works the next time: several attempts, without core dumps
+n_try=3
+ulimit -S -c 0
+
 if [ -n "${FASTGA_BIN}" ]; then
     export PATH="${FASTGA_BIN%/}:${PATH}"
 fi
@@ -172,12 +177,18 @@ if grep -q '^>' "$file_query" && grep -q '^>' "$file_ref"; then
     tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/fastga_parts.XXXXXX")
     set +e
     set -o pipefail
-    FastGA -T"${cores_ga}" -P"${tmp_dir}" -pafS -i"${fga_ident}" -l"${min_len}" \
-           "$file_query" "$file_ref" 2>> "$file_log" \
-      | python3 "$parts_ga" split --tasks "$file_tasks" --path_parts "$path_parts" \
-                --names "$file_names" --p_ident "$p_ident" --max_hsps "$max_hsps" \
-                --min_len "$min_piece" >> "$file_log" 2>&1
-    status=$?
+    for ((i_try=1; i_try<=n_try; i_try++)); do
+        # Indexes from a crashed attempt
+        rm -f "${path_ga}".query.* "${path_ga}".reference.* "${path_ga}"*.1gdb "${path_ga}"*.gix
+        FastGA -T"${cores_ga}" -P"${tmp_dir}" -pafS -i"${fga_ident}" -l"${min_len}" \
+               "$file_query" "$file_ref" 2>> "$file_log" \
+          | python3 "$parts_ga" split --tasks "$file_tasks" --path_parts "$path_parts" \
+                    --names "$file_names" --p_ident "$p_ident" --max_hsps "$max_hsps" \
+                    --min_len "$min_piece" >> "$file_log" 2>&1
+        status=$?
+        [ $status -eq 0 ] && break
+        echo "FastGA or the split has failed, attempt ${i_try} of ${n_try}" >> "$file_log"
+    done 2>> "$file_log"
     set +o pipefail
     set -e
     rm -rf "${tmp_dir}"

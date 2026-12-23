@@ -3,7 +3,7 @@ set -eu
 cc=${CC:-gcc}
 cxx=${CXX17:-${CXX:-g++}}
 
-# ---- msa_heuristics (Boundary D, comb_07 and comb_12 of pannagram_n) ----
+# ---- msa_heuristics (Boundary D, comb_07 and comb_12 of pannagram) ----
 # No floating-point contraction: the alignments are compared base by base with
 # the reference ones.
 (

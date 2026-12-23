@@ -1,12 +1,12 @@
 #' Convert alignment HDF5 files between the legacy vector format and the interval one
 #'
 #' Legacy: /accs/<acc> is a vector along the pangenome coordinate.
-#' Interval (_n): /accs/<acc> is an integer table pan.beg | acc.beg | len | delta | block,
+#' Interval: /accs/<acc> is an integer table pan.beg | acc.beg | len | delta | block,
 #'                and the length of the pangenome axis is the dataset attribute `len.pan`.
 #'
 #' Usage:
-#'   Rscript convert_h5_n.R --file.in X.h5 --file.out Y.h5 [--direction to.ivl|to.vec]
-#'   Rscript convert_h5_n.R --path.in DIR  --path.out DIR  [--direction ...] [--pattern '\\.h5$']
+#'   Rscript convert_h5.R --file.in X.h5 --file.out Y.h5 [--direction to.ivl|to.vec]
+#'   Rscript convert_h5.R --path.in DIR  --path.out DIR  [--direction ...] [--pattern '\\.h5$']
 #'
 #' Everything outside /accs (/len, /ref, /trust, ...) is copied unchanged. The legacy
 #' /blocks group is dropped when converting to the interval format: the block id

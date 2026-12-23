@@ -1,64 +1,13 @@
 # This file contains functions for visualising synteny between genomes
 
-#' Synteny blocks of an accession
+#' Blocks from the interval table of an accession
 #'
-#' Runs continuous both in the pangenome and in the own genome, merged into blocks.
-#' @param v Vector of the accession over the pangenome: signed own positions, 0 for gaps.
-#' @param len.min Maximum gap (in the pangenome and in the own genome) between runs to merge them into one block.
-#' @export
-getBlocks <- function(v, len.min = 10000){
-  
-  # v <- h5read(file.comb.in, paste0(gr.accs.e, acc))
-  # save(list = ls(), file = "tmp_workspace.RData")
-  
-  v.init = v
-  v = v.init
-  v.idx = seq_along(v)
-  
-  v.idx = v.idx[v != 0]
-  v = v[v != 0]
-  
-  if(length(v) == 0){
-    return(data.frame(own.b = numeric(), own.e = numeric(),
-                      pan.b = numeric(), pan.e = numeric(), dir = numeric()))
-  }
-  
-  # v.idx - values are pangenome coordinate
-  # v.r - values are pangenome coordinate, but signed
-  v.r = v.idx
-  v.r = v.idx * sign(v)
-  
-  # beg and end - abstract indexes reflecting reduced v vectior
-  # v.beg - v.end - pangenome coordinate but signed!
-  # A run must be continuous in BOTH coordinate systems: in the pangenome
-  # (diff(v.idx) == 1) and in the own genome (diff(v) == 1; this holds for
-  # both directions, because reverse positions are stored with a minus sign).
-  # Testing the pangenome only (findRuns(v.r)) glues distant own-genome
-  # regions into one block and creates false huge inversions.
-  pos.beg = which(c(TRUE, (diff(v.idx) != 1) | (diff(v) != 1)))
-  pos.end = c(pos.beg[-1] - 1, length(v))
-  v.b = data.frame(beg   = pos.beg,
-                   end   = pos.end,
-                   len   = pos.end - pos.beg + 1,
-                   v.beg = v.r[pos.beg],
-                   v.end = v.r[pos.end])
-  
-  # Now beg and end - values in own accession, also signed
-  v.b[,'beg'] = v[v.b[,'beg']]
-  v.b[,'end'] = v[v.b[,'end']]
-  
-  df = getBlocksMerge(v.b, len.min = len.min)
-  return(df)
-}
-
-#' Blocks from the interval table of an accession (getBlocks without the vector)
-#'
-#' The runs of getBlocks (continuous in the pangenome and in the own genome) are
+#' The runs (continuous in the pangenome and in the own genome) are
 #' exactly the rows of the interval table.
 #' @param ivl Interval table of the accession.
 #' @param len.min Maximum gap (in the pangenome and in the own genome) between runs to merge them into one block.
 #' @export
-getBlocks_n <- function(ivl, len.min = 10000){
+getBlocks <- function(ivl, len.min = 10000){
   
   if(nrow(ivl) == 0){
     return(data.frame(own.b = numeric(), own.e = numeric(),
@@ -81,7 +30,7 @@ getBlocks_n <- function(ivl, len.min = 10000){
   return(df)
 }
 
-#' Merge runs into blocks (the common part of getBlocks and getBlocks_n)
+#' Merge runs into blocks (part of getBlocks)
 #' @param v.b Data frame of runs with columns `beg`, `end`, `len`, `v.beg`, `v.end` (signed own and pangenome positions).
 #' @param len.min Maximum gap (in the pangenome and in the own genome) between runs to merge them into one block.
 getBlocksMerge <- function(v.b, len.min = 10000){
@@ -695,6 +644,3 @@ panplot <- function(path.project, i.chr, accessions = NULL, aln.type='pan', ref.
   return(p)
   
 }
-
-
-

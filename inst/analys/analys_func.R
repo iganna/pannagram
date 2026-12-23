@@ -98,7 +98,7 @@ gff2gff <- function(acc1, acc2, # if one of the accessions is called 'pangen', t
 
   # Fitler out blocks
   gff1 = filterBlocks(acc1, gff1, pangenome.names, n.chr, path.cons, aln.type, ref.suff, gr.accs.e,
-                      exact.match = exact.match)
+                        exact.match = exact.match)
 
   if(nrow(gff1) == 0){
     pokazAttention('No annotations to convert')
@@ -133,62 +133,48 @@ gff2gff <- function(acc1, acc2, # if one of the accessions is called 'pangen', t
     if(echo) pokaz('Chromosome', i.chr)
     file.msa = paste0(path.cons, aln.type, '_', i.chr, '_', i.chr, ref.suff, '.h5')
     
+    # Interval tables of both accessions; the pangenome itself is the identity
     if(tolower(acc1) %in% tolower(pangenome.names)){
-      v = rhdf5::h5read(file.msa, paste0(gr.accs.e, acc2))
-      v = cbind(1:length(v), v)
+      ivl2 = h5IvlRead(file.msa, acc2)
+      len.pan = h5AccLen(file.msa, acc2)
+      ivl1 = ivlFromPieces(1, len.pan, 1)
     } else if (tolower(acc2) %in% tolower(pangenome.names)){
-      v = rhdf5::h5read(file.msa, paste0(gr.accs.e, acc1))
-      v = cbind(v, 1:length(v))
+      ivl1 = h5IvlRead(file.msa, acc1)
+      len.pan = h5AccLen(file.msa, acc1)
+      ivl2 = ivlFromPieces(1, len.pan, 1)
     } else {  # Two different accessions
-      v = cbind(rhdf5::h5read(file.msa, paste0(gr.accs.e, acc1)),
-                rhdf5::h5read(file.msa, paste0(gr.accs.e, acc2)))  
+      ivl1 = h5IvlRead(file.msa, acc1)
+      ivl2 = h5IvlRead(file.msa, acc2)
+      len.pan = h5AccLen(file.msa, acc1)
     }
     
-    max.chr.len = max(nrow(v), max(abs(v[!is.na(v)])))
+    max.chr.len = max(len.pan, ivlAccRange(ivl1)$end, ivlAccRange(ivl2)$end)
     idx.chr = idx.chr[gff1$V5[idx.chr] <= max.chr.len]
     
-    v = v[v[,1]!=0,,drop=F]
-    v = v[!is.na(v[,1]),,drop=F]
-    v = v[!is.na(v[,2]),,drop=F]
-    idx.v.neg = which(v[,1] < 0)
-    if(length(idx.v.neg) > 0){
-      v[idx.v.neg,] = v[idx.v.neg,] * (-1)
-    }
-    # v = v[order(v[,1]),]  # Not necessarily 
-    
-    # Get correspondence between two accessions
-    v.corr = rep(0, max.chr.len)
-    v.corr[v[,1]] = v[,2]
+    # Get correspondence between two accessions: over the axis of acc1, the value
+    # of acc2 (with the sign flipped where acc1 is reverse); it grows by +1 along acc1
+    acc1.beg = ivl1$acc.beg - (ivl1$delta < 0) * (ivl1$len - 1)
+    pan.q = ifelse(ivl1$delta > 0, ivl1$pan.beg, ivlPanEnd(ivl1))
+    pieces = ivlPull(ivl2, acc1.beg, ivl1$len, pan.q, ivl1$delta)
+    pieces$ord = pieces$i.s   # a later pangenome position overwrites, as v.corr[v[,1]] = v[,2]
+    ivl.corr = ivlFromPiecesDf(piecesPaint(pieces))
     
     if(echo) pokaz('Number of provided annotations:', length(idx.chr))
     
     if(exact.match){
       # Exact match of positions
-      gff2$V4[idx.chr] = v.corr[gff1$V4[idx.chr]]
-      gff2$V5[idx.chr] = v.corr[gff1$V5[idx.chr]]
+      gff2$V4[idx.chr] = ivlAccAt(ivl.corr, gff1$V4[idx.chr])
+      gff2$V5[idx.chr] = ivlAccAt(ivl.corr, gff1$V5[idx.chr])
     } else {
-      w = getPrevNext(v.corr)
-      w$v.next[is.na(w$v.next)] = 0
-      w$v.prev[is.na(w$v.prev)] = 0
-      
-      gff2$V4[idx.chr] = w$v.next[gff1$V4[idx.chr]]
-      gff2$V5[idx.chr] = w$v.prev[gff1$V5[idx.chr]]
-      
-      # save(list = ls(), file = "tmp_workspace_gff2gff.RData")
-      
-      # If ids > length of the alignment, it will introduce NAs
-      # gff2$V4[is.na(gff2$V4)] = 0
-      # gff2$V5[is.na(gff2$V5)] = 0
-      
-      # if(sum(is.na(gff2$V4[idx.chr]) > 0)) stop('NA in gff2$V4[idx.chr]')
-      # if(sum(is.na(gff2$V5[idx.chr]) > 0)) stop('NA in gff2$V5[idx.chr]')
+      # The nearest corresponding position inwards
+      gff2$V4[idx.chr] = ivlNextAt(ivl.corr, gff1$V4[idx.chr])
+      gff2$V5[idx.chr] = ivlPrevAt(ivl.corr, gff1$V5[idx.chr])
     }
     idx.chr = idx.chr[(gff2$V4[idx.chr] != 0) & (gff2$V5[idx.chr] != 0)]
     
     # Information about blocks
-    blocks = getSequntialBlocks(v[,2])
-    bl.beg = blocks[abs(gff2$V4[idx.chr])]
-    bl.end = blocks[abs(gff2$V5[idx.chr])]
+    bl.beg = getSequntialBlocksAt(ivl1, ivl2, abs(gff2$V4[idx.chr]))
+    bl.end = getSequntialBlocksAt(ivl1, ivl2, abs(gff2$V5[idx.chr]))
     
     # save(list = ls(), file = "tmp_workspace_gff2gff.RData")
     
@@ -346,6 +332,7 @@ pos2pos <- function(pos1,
   return(pos2)
 }
 
+
 #' Extract chromosome number by a provided format
 #' 
 #' This function matches a specified chromosome format 
@@ -422,6 +409,7 @@ plotMsaFragment <- function(path.cons,
   return(p3)
 }
 
+
 getMxFragment <- function(path.cons, 
                             acc,
                             chr,
@@ -457,9 +445,18 @@ getMxFragment <- function(path.cons,
     pos2.acc = pos2
   } else {
     file.msa = paste0(path.cons, aln.type, '_', i.chr, '_', i.chr, '_ref_',ref.acc,'.h5')
-    v.acc = rhdf5::h5read(file.msa, paste0(gr.accs.e, acc))
-    pos1.acc = which(v.acc == pos1)
-    pos2.acc = which(v.acc == pos2)  
+    ivl.acc = h5IvlRead(file.msa, acc)
+    # Binary search instead of a scan over the whole pangenome. The legacy code
+    # compared the SIGNED stored value, i.e. it matched plus-strand positions
+    # only -- keep that, so both versions accept exactly the same input.
+    mapPos = function(q){
+      i = ivlPanAt(ivl.acc, q)
+      i = i[i > 0]
+      if(length(i) == 0) return(integer(0))
+      i[ivlAccAt(ivl.acc, i[1]) == q]
+    }
+    pos1.acc = mapPos(pos1)
+    pos2.acc = mapPos(pos2)  
   }
   
   if(length(pos1.acc) == 0) stop('First position does not exist')
@@ -483,17 +480,17 @@ getMxFragment <- function(path.cons,
   for(i.acc in seq_along(accessions)){
     # pokaz(accessions[i.acc])
     if(echo) cat('.')
-    s.acc = rhdf5::h5read(file.seq.msa, paste0(gr.accs.e, accessions[i.acc]))
-    
-    # if(length(s.acc) != length(v.acc))  stop('MSA and seq do not match')
-    seq.mx[i.acc,] = s.acc[pos1.acc:pos2.acc]
+    # Hyperslab instead of "read the whole accession, then subset in R". With
+    # seq_*.h5 written in 64K chunks this touches only the chunks the window falls
+    # into; the legacy line inflated the entire accession for every call.
+    seq.mx[i.acc,] = rhdf5::h5read(file.seq.msa, paste0(gr.accs.e, accessions[i.acc]),
+                                   index = list(pos1.acc:pos2.acc))
   }
   rownames(seq.mx) = accessions
   if(echo) cat('|\n')
   
   return(seq.mx)
 }
-
 
 
 #' Fill a vector with 1 corresponding to Begin and End positions in GFF Annotations
@@ -846,6 +843,10 @@ saveVCF2 <- function(snp.val, snp.pos, chr.name, file.vcf, append=F, snp.ref=NUL
 #'   haploid genotypes `0`/`1`. Run SINGER with `-ploidy 1`.
 #'   Files get the prefix `singer_`.
 #'
+#' @note INTERVAL FORMAT. Reads alignments written by `pannagram`, where
+#'   /accs/<acc> is an interval table (see utils/interval_func.R). The seq_*.h5
+#'   and consensus files are from `features -seq`.
+#'
 #' @return Invisibly, paths to the saved VCF files. Files are saved into
 #'   `<path.proj>/features/snp/` with names
 #'   `snps_`/`invariant_`/`all_` + `<comb><ref.suff><aln.suff>_<pangen|acc>.vcf`,
@@ -862,14 +863,18 @@ saveVCF2 <- function(snp.val, snp.pos, chr.name, file.vcf, append=F, snp.ref=NUL
 #'
 #' @export
 getSNPs <- function(path.proj = NULL,
-                    acc = 'pangenome',
-                    aln.type = 'pan',
-                    ref.acc = '',
-                    positions = c('snp', 'invariant', 'all'),
-                    cores = 1,
-                    singer = F){
+                      acc = 'pangenome',
+                      aln.type = 'pan',
+                      ref.acc = '',
+                      positions = c('snp', 'invariant', 'all'),
+                      cores = 1,
+                      singer = F){
 
-  positions <- match.arg(positions)
+  .extractSNPs(path.proj, acc, aln.type, ref.acc, match.arg(positions), cores, singer)
+}
+
+.extractSNPs <- function(path.proj, acc, aln.type, ref.acc, positions, cores, singer,
+                         combination = NULL, output = NULL) {
   singer <- isTRUE(as.logical(singer))
   if(singer && positions != 'snp') stop("singer = TRUE works only with positions = 'snp'")
 
@@ -891,6 +896,8 @@ getSNPs <- function(path.proj = NULL,
   # The default alignment ('pan') keeps the old names: seq_1_1.h5; the rest get seq_1_1_<aln.type>.h5
   seq.suff = if (aln.type == 'pan') '' else paste0('_', aln.type)
 
+  if (!is.null(output)) path.out <- paste0(output, "/")
+
   # --- Combinations (chromosomes) from the alignment files ---
   s.combinations <- list.files(path = path.msa, pattern = paste0("^", aln.pref, ".*\\.h5$"))
   s.combinations = sub(aln.pref, "", s.combinations)
@@ -900,6 +907,7 @@ getSNPs <- function(path.proj = NULL,
     s.combinations = substr(s.combinations, 1, nchar(s.combinations) - nchar(ref.suff))
   }
   s.combinations = s.combinations[grepl("^[0-9]+_[0-9]+$", s.combinations)]
+  if (!is.null(combination)) s.combinations <- intersect(s.combinations, combination)
   if(length(s.combinations) == 0){
     pokazAttention('Required format:', paste0(path.msa, aln.pref, 'X_X', ref.suff, '.h5'))
     stop('Files in the required format do not exist.')
@@ -976,8 +984,7 @@ getSNPs <- function(path.proj = NULL,
       # Convert to the coordinates of the accession
       chr.name = paste0(acc, "_Chr", i.chr)
       file.comb = paste0(path.msa, aln.pref, s.comb, ref.suff, ".h5")
-      pos.acc = rhdf5::h5read(file.comb, paste0(gr.accs.e, acc))[pos]
-      pos.acc[is.na(pos.acc)] = 0
+      pos.acc = ivlAccAt(h5IvlRead(file.comb, acc), pos)
       pos = pos[pos.acc != 0]
       pos.out = abs(pos.acc[pos.acc != 0])
       rm(pos.acc)
@@ -1041,7 +1048,6 @@ getSNPs <- function(path.proj = NULL,
   return(invisible(files.vcf))
 }
 
-
 #' Compute PI per Window
 #'
 #' This function calculates the sum of PI values per defined window length (`len.wnd`) on the result of
@@ -1067,31 +1073,6 @@ piVCF <- function(data, len.wnd = 300000) {
 }
 
 
-defineBlocks <- function(v){
-
-  v.idx = 1:length(v)
-  
-  v.idx = v.idx[v != 0]
-  v = v[v != 0]
-  if(length(v) == 0) return(numeric(0))
-  v.r = rank(abs(v))
-  v.r[v < 0] = v.r[v < 0] * (-1)
-  v.b = findRuns(v.r)
-  
-  v.b$v.beg = v[v.b$beg]
-  v.b$v.end = v[v.b$end]
-  
-  v.b$i.beg = v.idx[v.b$beg]
-  v.b$i.end = v.idx[v.b$end]
-  
-  blocks.acc = rep(0, max(abs(v)))
-  for(irow in 1:nrow(v.b)){
-    blocks.acc[abs(v.b$v.beg[irow]):abs(v.b$v.end[irow])] = irow
-  }
-  
-  return(blocks.acc)
-}
-
 filterBlocks <- function(acc, gff, pangenome.names, n.chr, path.cons, aln.type, ref.suff, gr.accs.e, exact.match = T) {
   # Convert pangenome.names to lowercase once for efficiency
   pangenome.names <- tolower(pangenome.names)
@@ -1110,29 +1091,27 @@ filterBlocks <- function(acc, gff, pangenome.names, n.chr, path.cons, aln.type, 
       
       # Check if the MSA file exists before reading
       if (file.exists(file.msa)) {
-        # Read MSA data
-        v <- rhdf5::h5read(file.msa, paste0(gr.accs.e, acc))
-        v[is.na(v)] = 0
+        # The block id is a column of the interval table, so nothing is
+        # materialised here: ivlBlockAt() answers by binary search what the
+        # legacy code read out of a vector as long as the accession chromosome.
+        ivl.acc <- h5IvlRead(file.msa, acc)
         
-        # Define blocks and get start and end for each block
-        v.blocks <- defineBlocks(v)
-        
-        # Check block boundaries within v.blocks
-        bl.beg <- v.blocks[gff.chr$V4]
-        bl.end <- v.blocks[gff.chr$V5]
+        bl.beg <- ivlBlockAt(ivl.acc, gff.chr$V4)
+        bl.end <- ivlBlockAt(ivl.acc, gff.chr$V5)
 
         # Not exact match: an end out of blocks is moved inwards, to the nearest block
         if(!exact.match){
-          pos.bl <- which(v.blocks != 0)
-          bl.beg <- c(v.blocks[pos.bl], NA)[findInterval(gff.chr$V4 - 1, pos.bl) + 1]
-          bl.end <- c(NA, v.blocks[pos.bl])[findInterval(gff.chr$V5, pos.bl) + 1]
+          bl.spans <- ivlBlockSpans(ivl.acc)
+          bl.beg <- c(bl.spans$block, NA)[findInterval(gff.chr$V4 - 1, bl.spans$hi) + 1]
+          bl.end <- c(NA, bl.spans$block)[findInterval(gff.chr$V5, bl.spans$lo) + 1]
         }
 
         # Append indices where block starts and ends do not match
         idx.remove <- c(idx.remove, idx.chr[which(bl.beg != bl.end)])
         # Append indices where block start or end is NA
         idx.remove <- c(idx.remove, idx.chr[which(is.na(bl.beg) | is.na(bl.end))])
-        # Append indices where block start or end is outside of all blocks
+        # Append indices where block start or end is outside of all blocks:
+        # ivlBlockAt() returns 0 both between the blocks and past the end
         idx.remove <- c(idx.remove, idx.chr[which((bl.beg == 0) | (bl.end == 0))])
       } else {
         message(paste("File not found:", file.msa))
@@ -1151,112 +1130,50 @@ filterBlocks <- function(acc, gff, pangenome.names, n.chr, path.cons, aln.type, 
 }
 
 
-#' Previous and Next values in the vector
+#' Blocks at positions, without the vectors
 #'
-#' If some elements are equal to 0, then this fucntion will find the previous and next non-zero element,
-#' if this 0 is in one block with the flanking non-zero elements
+#' The legacy sequence is the value of acc2 (sign flipped where acc1 is reverse)
+#' over the pangenome positions where both accessions are present. Its runs of
+#' signed ranks are the blocks; blocks are ordered by |first value| and painted over
+#' the acc2 axis, a later block overwrites. Returns the painted number at positions,
+#' NA past the largest value (as indexing past the legacy vector).
 #'
-#' @param x.acc A numeric vector with positions.
-#' @return A list containing two elements: 'prev' and 'next', each is a vector of calculated values.
-getPrevNext_old <- function(x.acc){
-  ### ---- Find prev and next ----
-  n = length(x.acc)
-  for(i.tmp in 1:2){
-    v.acc = x.acc
-    if(i.tmp == 2) {
-      v.acc = rev(v.acc)
-    }
-    v.rank = rank(v.acc)
-    v.rank[v.acc == 0] = 0
-    
-    v.zero.beg = which((v.acc[-1] == 0) & (v.acc[-n] != 0)) + 1
-    v.zero.end = which((v.acc[-1] != 0) & (v.acc[-n] == 0))
-    if(v.acc[1] == 0) v.zero.end = v.zero.end[-1]
-    if(v.acc[n] == 0) v.zero.end = c(v.zero.end, n)
-    
-    # ..... WITHIN ONE STRATCH BLOCK .....
-    idx = which(abs(v.rank[v.zero.beg-1] - v.rank[v.zero.end+1]) != 1)
-    if(length(idx) > 0){
-      v.zero.beg = v.zero.beg[-idx]
-      v.zero.end = v.zero.end[-idx]
-    }
-    # .....
-    
-    tmp = rep(0, n)
-    tmp[v.zero.beg] = v.acc[v.zero.beg-1]
-    tmp[v.zero.end] = -v.acc[v.zero.beg-1]
-    tmp[v.zero.end[v.zero.beg == v.zero.end]] = 0
-    tmp = cumsum(tmp)
-    tmp[v.zero.end] = v.acc[v.zero.beg-1]
-    
-    if(i.tmp == 1){
-      v.prev = x.acc + tmp
-    } else {
-      tmp = rev(tmp)
-      v.next = x.acc + tmp
-    }
-  }
+#' @param ivl1 Interval table of acc1.
+#' @param ivl2 Interval table of acc2.
+#' @param pos Positions on the acc2 axis.
+getSequntialBlocksAt <- function(ivl1, ivl2, pos){
   
-  return(list(v.prev = v.prev, 
-              v.next = v.next))
+  res = rep(NA, length(pos))
+  
+  # Pieces of the sequence along the pangenome
+  x = rangesOverlap(as.numeric(ivl1$pan.beg), ivlPanEnd(ivl1),
+                    as.numeric(ivl2$pan.beg), ivlPanEnd(ivl2))
+  if(length(x$i.q) == 0) return(res)
+  s.dir = ivl1$delta[x$i.q]
+  v2.beg = ivlVBeg(ivl2)[x$i.t] + (x$beg - ivl2$pan.beg[x$i.t])
+  w.beg = s.dir * v2.beg
+  w.end = s.dir * (v2.beg + x$end - x$beg)
+  
+  # Signed ranks of the ends of pieces
+  w.lo = pmin(abs(w.beg), abs(w.end))
+  w.hi = pmax(abs(w.beg), abs(w.end))
+  r.beg = rangesRank(w.lo, w.hi, abs(w.beg)) * sign(w.beg)
+  r.end = rangesRank(w.lo, w.hi, abs(w.end)) * sign(w.end)
+  
+  # Runs: neighbouring pieces with signed ranks differing by 1
+  n = length(w.beg)
+  idx.new = c(TRUE, abs(r.beg[-1] - r.end[-n]) != 1)
+  run = cumsum(idx.new)
+  
+  run.v.beg = w.beg[idx.new]
+  run.lo = tapply(w.lo, run, min)
+  run.hi = tapply(w.hi, run, max)
+  
+  # Order of runs by |first value|: the number of the block
+  run.num = rep(0, length(run.v.beg))
+  run.num[order(abs(run.v.beg))] = seq_along(run.v.beg)
+  
+  res = spansAtLast(run.lo, run.hi, run.num, pos)
+  res[pos > max(w.hi)] = NA
+  return(res)
 }
-
-
-getPrevNext <- function(x.acc){
-  
-  n = length(x.acc)
-  for(i.tmp in 1:2){
-    v.acc = x.acc
-    if(i.tmp == 2) {
-      v.acc = rev(v.acc)
-    }
-    
-    v.zero = findOnes((v.acc == 0)*1)
-    v.acc[v.acc == 0] = NA
-    for(irow in seq_len(nrow(v.zero))){
-      if(v.zero$beg[irow] == 1) next
-      v.acc[v.zero$beg[irow]:v.zero$end[irow]] = v.acc[v.zero$beg[irow]-1]
-    }
-    
-    if(sum(v.acc[!is.na(v.acc)] == 0) > 1) stop('Zeros were found')
-    
-    if(i.tmp == 1){
-      v.prev = v.acc
-    } else {
-      v.acc = rev(v.acc)
-      v.next = v.acc
-    }
-  }
-  
-  return(list(v.prev = v.prev, 
-              v.next = v.next))
-}
-
-
-getSequntialBlocks <- function(v){
-  v.idx = 1:length(v)
-  
-  v.idx = v.idx[v != 0]
-  v = v[v != 0]
-  if(length(v) == 0) return(numeric(0))
-  v.r = rank(abs(v))
-  v.r[v < 0] = v.r[v < 0] * (-1)
-  v.b = findRuns(v.r)
-  
-  v.b$v.beg = v[v.b$beg]
-  v.b$v.end = v[v.b$end]
-  
-  v.b$i.beg = v.idx[v.b$beg]
-  v.b$i.end = v.idx[v.b$end]
-  
-  v.b = v.b[order(abs(v.b$v.beg)),]
-  
-  blocks.acc = rep(0, max(abs(v)))
-  for(irow in 1:nrow(v.b)){
-    blocks.acc[abs(v.b$v.beg[irow]):abs(v.b$v.end[irow])] = irow
-  }
-  return(blocks.acc)
-}
-
-
-

@@ -1,4 +1,4 @@
-# Functions for the translocation check (comb_14_trans_check_n.R)
+# Functions for the translocation check (comb_14_trans_check.R)
 
 #' Read the alignment of an accession: interval table, or a vector of the classic pannagram
 #'

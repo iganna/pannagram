@@ -1,4 +1,4 @@
-# Pangenome graph in the GFA format (INTERVAL format, pannagram_n)
+# Pangenome graph in the GFA format (INTERVAL format)
 # One file for all combinations: features/gfa/pangen<ref><type>.gfa
 #   Stage 1, parallel by (combination, accession): the sequence of the accession
 #            on the pangenome axis (1 byte per position) and its own positions
@@ -41,7 +41,8 @@ option_list = list(
   make_option("--len.min",           type = "integer",   default = 50,           help = "Minimal length of a divergent region"),
   make_option("--len.win",           type = "integer",   default = 0,            help = "Length of the window in stage 2 (0 - automatic)"),
   make_option("--cores",             type = "integer",   default = 1,            help = "Number of cores to use for parallel processing"),
-  make_option("--log.level",         type = "character", default = NULL,         help = "Level of log to be shown on the screen")
+  make_option("--log.level",         type = "character", default = NULL,         help = "Level of log to be shown on the screen"),
+  make_option("--path.log", type = "character", default = NULL, help = "Path for log files")
 );
 
 opt_parser = OptionParser(option_list=option_list);
@@ -62,7 +63,7 @@ len.min = opt$len.min
 
 gap.raw = charToRaw('-')
 
-# Complement of raw nucleotides (the same as in analys_02_seq_cons_n.R)
+# Complement of raw nucleotides (the same as in analys_02_seq_cons.R)
 compl.raw = as.raw(0:255)
 compl.raw[utf8ToInt('ACGTRYSWKMBDHVN') + 1] = charToRaw('TGCAYRSWMKVHDBN')
 
@@ -126,7 +127,7 @@ if(num.cores > 1){
 # ***********************************************************************
 # ---- Stage 1: sequences and positions of accessions on the pangenome axis ----
 
-pokaz('Stage 1: sequences of accessions..')
+pokaz('Stage 1: sequences of accessions..', file=file.log.main, echo=echo.main)
 
 tasks = do.call(rbind, lapply(names(combs), function(s.comb)
   data.frame(s.comb = s.comb, acc = combs[[s.comb]]$accessions)))
@@ -174,7 +175,7 @@ tasks$chr.name = foreach(i.task = 1:nrow(tasks), .packages = c('rhdf5', 'crayon'
 # ***********************************************************************
 # ---- Stage 2: segments by windows ----
 
-pokaz('Stage 2: segments..')
+pokaz('Stage 2: segments..', file=file.log.main, echo=echo.main)
 
 # Part of the raw sequence
 readRawWin <- function(file, p.beg, p.end){
@@ -368,7 +369,7 @@ writeLines(gfa.head, file.gfa)
 
 n.seg.total = 0
 for(s.comb in names(combs)){
-  pokaz('* Combination', s.comb)
+  pokaz('* Combination', s.comb, file=file.log.main, echo=echo.loop)
   accessions = combs[[s.comb]]$accessions
   len.pan = combs[[s.comb]]$len.pan
   files.raw = file.raw(s.comb, accessions)
@@ -403,9 +404,9 @@ for(s.comb in names(combs)){
                con = file.gfa.con)
   }
   close(file.gfa.con)
-  pokaz('Number of segments:', sum(n.seg))
+  pokaz('Number of segments:', sum(n.seg), file=file.log.main, echo=echo.loop)
   len.div = unlist(lapply(res, `[[`, 'len.div'))
-  pokaz('Divergent regions:', length(len.div), ', total length:', sum(len.div))
+  pokaz('Divergent regions:', length(len.div), ', total length:', sum(len.div), file=file.log.main, echo=echo.loop)
 
   # ---- Walks of accessions in their own coordinates ----
   runs = do.call(rbind, lapply(seq_along(res), function(i.w) {
@@ -435,7 +436,7 @@ for(s.comb in names(combs)){
   writeLines(paste0('L\t', lnk$s1, '\t', o.sym[(lnk$o1 > 0) + 1], '\t',
                     lnk$s2, '\t', o.sym[(lnk$o2 > 0) + 1], '\t0M'), con = file.gfa.con)
   close(file.gfa.con)
-  pokaz('Number of links:', nrow(lnk))
+  pokaz('Number of links:', nrow(lnk), file=file.log.main, echo=echo.loop)
 
   # Walks: W sample hap seqid beg end walk, beg is 0-based
   w.sym = c('<', '>')
@@ -449,7 +450,7 @@ for(s.comb in names(combs)){
   writeLines(paste('W', walk.acc, 0, chr.names[walk.acc], walk.start, walk.end, walk.str, sep = '\t'),
              con = file.gfa.con)
   close(file.gfa.con)
-  pokaz('Number of walks:', length(walk.str))
+  pokaz('Number of walks:', length(walk.str), file=file.log.main, echo=echo.loop)
 
   n.seg.total = n.seg.total + sum(n.seg)
   rm(runs, lnk, steps, walk.str)
@@ -462,5 +463,5 @@ if(num.cores > 1) stopCluster(myCluster)
 invisible(file.remove(c(tasks$file.raw, tasks$file.pos)))
 if(length(list.files(path.tmp)) == 0) unlink(path.tmp, recursive = TRUE)
 
-pokaz('GFA-file:', file.gfa)
-pokaz('Done.')
+pokaz('GFA-file:', file.gfa, file=file.log.main, echo=echo.main)
+pokaz('Done.', file=file.log.main, echo=echo.main)

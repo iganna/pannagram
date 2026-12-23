@@ -14,6 +14,7 @@ suppressMessages({
 # ---- Alignment types ----
 
 source(system.file("utils/chunk_hdf5.R", package = "pannagram")) # a common code for variables in hdf5-files
+source(system.file("utils/interval_func.R", package = "pannagram")) # interval codec + hdf5 layer
 
 # ***********************************************************************
 args = commandArgs(trailingOnly=TRUE)
@@ -26,7 +27,9 @@ option_list <- list(
   make_option("--ref",               type = "character", default = "",   help = "Prefix of the reference file"),
   make_option("--cores",             type = "integer",   default = 1,    help = "Number of cores to use for parallel processing"),
   make_option("--aln.type",          type = "character", default = aln.type.msa, help = "Prefix for the output file"),
-  make_option("--wnd.size",          type = "integer", default = 100000, help = "Window size (plotting)")
+  make_option("--wnd.size",          type = "integer", default = 100000, help = "Window size (plotting)"),
+  make_option("--path.log", type = "character", default = NULL, help = "Path for log files"),
+  make_option("--log.level", type = "character", default = NULL, help = "Level of log to be shown on the screen")
 )
 
 opt_parser = OptionParser(option_list=option_list);
@@ -88,7 +91,7 @@ file.blocks = paste0(path.inter.msa, 'syn_blocks_', aln.type, ref.suff,'.rds')
 # Blocks are rebuilt, if any alignment is newer
 files.comb = paste0(path.features.msa, aln.pref, s.combinations, ref.suff,'.h5')
 if(file.exists(file.blocks) && any(file.mtime(files.comb) > file.mtime(file.blocks))){
-  pokazAttention('Blocks are outdated, the file is rebuilt:', file.blocks)
+  pokazAttention('Blocks are outdated, the file is rebuilt:', file.blocks, file=file.log.main)
   file.remove(file.blocks)
 }
 
@@ -96,7 +99,7 @@ if(!file.exists(file.blocks)){
   df.all = c()
   for(s.comb in s.combinations){
     
-    pokaz('Combination', s.comb)
+    pokaz('Combination', s.comb, file=file.log.main, echo=echo.loop)
     # --- --- --- --- --- --- --- --- --- --- ---
     
     file.comb.in = paste0(path.features.msa, aln.pref, s.comb, ref.suff,'.h5')
@@ -105,12 +108,10 @@ if(!file.exists(file.blocks)){
     accessions = groups$name[groups$group == gr.accs.b]
     
     processAcc <- function(acc) {
-      pokaz('Accession', acc)
-      v <- h5read(file.comb.in, paste0(gr.accs.e, acc))
+      pokaz('Accession', acc, file=file.log.main, echo=echo.loop)
+      ivl <- h5IvlRead(file.comb.in, acc)
       
-      # save(list = ls(), file = "tmp_workspace_acc.RData")
-      
-      df.acc <- getBlocks(v)
+      df.acc <- getBlocks(ivl)
       if(nrow(df.acc) == 0) {
         return(NULL) 
       }
@@ -149,7 +150,7 @@ if(!file.exists(file.blocks)){
   
   saveRDS(df.all, file.blocks)  
 } else {
-  pokaz("File with blocks was generated in advance", file.blocks)
+  pokaz("File with blocks was generated in advance", file.blocks, file=file.log.main, echo=echo.main)
   df.all = readRDS(file.blocks)
 }
 
@@ -157,18 +158,18 @@ if(!file.exists(file.blocks)){
 # ***********************************************************************
 # ---- Plot  ----
 
-pokaz("Plots...")
+pokaz("Plots...", file=file.log.main, echo=echo.main)
 accessions = unique(df.all$acc)
 
 for(s.comb in unique(df.all$comb)){
-  pokaz('Combination', s.comb)
+  pokaz('Combination', s.comb, file=file.log.main, echo=echo.loop)
   
   i.chr = parseStrings(s.comb, n = 1, split = '_', numeric = T)
   # save(list = ls(), file = "tmp_workspace.RData")
 
   # panplot needs at least two accessions with blocks
   if(length(unique(df.all$acc[df.all$comb == s.comb])) < 2){
-    pokazAttention('Fewer than two accessions have blocks, plot is skipped')
+    pokazAttention('Fewer than two accessions have blocks, plot is skipped', file=file.log.main)
     next
   }
 

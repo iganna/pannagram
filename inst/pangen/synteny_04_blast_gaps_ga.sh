@@ -135,9 +135,10 @@ function process_fastga_normal {
             return 0
         fi
         # FastGA sometimes fails on a short -l ("Cannot write overlap gather file"):
-        # then again with a longer one
+        # then again with a longer one. The first length is tried twice: FastGA can also crash
+        # by chance (a race between its threads), it is not a reason to change the length
         status=1
-        for l_try in "${min_len}" 60 100; do
+        for l_try in "${min_len}" "${min_len}" 60 100; do
             FastGA -T1 -P"${tmp_dir}" -pafS -i"${fga_ident}" -l"${l_try}" \
                    "${tmp_dir}/${query_file}" "${tmp_dir}/${base_file}" \
                    > "${tmp_dir}/out.paf" 2> "${tmp_dir}/err.txt"

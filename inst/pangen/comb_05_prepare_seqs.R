@@ -263,7 +263,6 @@ for(s.comb in pref.combinations){
   )
   
   for(acc in accessions){
-    pokaz(acc)
     pokaz(acc, file=file.log.loop, echo=echo.loop)
     file.chromosome = paste(path.chromosomes, 
                             acc, 
@@ -275,7 +274,7 @@ for(s.comb in pref.combinations){
     genome = readFasta(file.chromosome)
     
     for (type in names(idx.list)) {
-      pokaz(type)
+      pokaz(type, file=file.log.loop, echo=echo.loop)
       
       idx.save <- idx.list[[type]]
       

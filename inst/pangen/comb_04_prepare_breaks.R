@@ -36,6 +36,7 @@ source(system.file("utils/chunk_logging.R", package = "pannagram")) # a common c
 
 # ---- HDF5 ----
 source(system.file("utils/chunk_hdf5.R", package = "pannagram")) # a common code for variables in hdf5-files
+source(system.file("utils/interval_func.R", package = "pannagram")) # interval codec + hdf5 layer
 
 aln.type.in <- ifelse(is.null(opt$aln.type.in), aln.type.clean, opt$aln.type.in)
 aln.type.in = paste0(aln.type.in, '_')
@@ -162,7 +163,7 @@ for(s.comb in pref.combinations){
   
   ## ---- Get begin-end positions of gaps ----
   pokaz('Get begin-end positions of gaps..', file=file.log.loop, echo=echo.loop)
-  pokaz('Get begin-end positions of gaps..')
+  pokaz('Get begin-end positions of gaps..', file=file.log.loop, echo=echo.loop)
   
   # n.breaks <- nrow(breaks)
   # n.acc    <- length(accessions)
@@ -202,6 +203,7 @@ for(s.comb in pref.combinations){
   
   cl <- parallel::makeCluster(num.cores)
   registerDoParallel(cl)
+  parallel::clusterEvalQ(cl, source(system.file("utils/interval_func.R", package = "pannagram")))
   
   res <- foreach(
     i = seq_along(accessions),
@@ -210,11 +212,11 @@ for(s.comb in pref.combinations){
     
     acc <- accessions[i]
     
-    x.acc <- h5read(file.comb, paste0(gr.accs.e, acc))
-    b.acc <- h5read(file.comb, paste0(gr.blocks, acc))
+    # One interval table replaces both the /accs vector and the /blocks vector
+    ivl.acc <- h5IvlRead(file.comb, acc)
     
-    x.beg <- fillPrev(x.acc)[idx.beg]
-    x.end <- fillNext(x.acc)[idx.end]
+    x.beg <- ivlPrevAt(ivl.acc, idx.beg)
+    x.end <- ivlNextAt(ivl.acc, idx.end)
     
     # Raw flanks for comb_04b: when it merges breaks, the pieces are rebuilt from
     # the outer flanks, which the zeroing below would have lost.
@@ -223,18 +225,17 @@ for(s.comb in pref.combinations){
     raw.end <- x.end
     blk.beg <- rep(0, length(x.beg))
     blk.end <- rep(0, length(x.end))
-    blk.beg[x.beg != 0] <- b.acc[abs(x.beg[x.beg != 0])]
-    blk.end[x.end != 0] <- b.acc[abs(x.end[x.end != 0])]
-    n.aln <- cumsum(x.acc != 0)
-    cnt.beg <- n.aln[idx.beg]
-    cnt.end <- n.aln[idx.end - 1]
-    rm(n.aln)
+    blk.beg[x.beg != 0] <- ivlBlockAtLast(ivl.acc, abs(x.beg[x.beg != 0]))
+    blk.end[x.end != 0] <- ivlBlockAtLast(ivl.acc, abs(x.end[x.end != 0]))
+    cnt.beg <- ivlCountTo(ivl.acc, idx.beg)
+    cnt.end <- ivlCountTo(ivl.acc, idx.end - 1)
     
     idx.no.zero <- (x.beg != 0L) & (x.end != 0L)
     
     if (any(idx.no.zero)) {
       idx.no.zero[idx.no.zero] <-
-        b.acc[abs(x.beg[idx.no.zero])] == b.acc[abs(x.end[idx.no.zero])]
+        ivlBlockAtLast(ivl.acc, abs(x.beg[idx.no.zero])) ==
+        ivlBlockAtLast(ivl.acc, abs(x.end[idx.no.zero]))
     }
     
     x.beg[!idx.no.zero] <- 0L
@@ -249,7 +250,7 @@ for(s.comb in pref.combinations){
   stopCluster(cl)
   
   pokaz('Combine..', file=file.log.loop, echo=echo.loop)
-  pokaz('Combine..')
+  pokaz('Combine..', file=file.log.loop, echo=echo.loop)
   v.beg <- do.call(cbind, lapply(res, `[[`, "beg"))
   v.end <- do.call(cbind, lapply(res, `[[`, "end"))
   
@@ -265,7 +266,7 @@ for(s.comb in pref.combinations){
   rmSafe(res)
   
   # -------
-  pokaz('Filter...')
+  pokaz('Filter...', file=file.log.loop, echo=echo.loop)
   # Filter "extra" breaks. NOTE: this zeroing is load-bearing -- besides deferring
   # large insertions, it removes duplicate v.beg/v.end that arise when one
   # accession's big insertion spans several merged breaks (fillPrev/fillNext return
@@ -297,7 +298,7 @@ for(s.comb in pref.combinations){
   } 
   
   # ---- Zero-positions mask ----
-  pokaz("Zero-positions mask...")
+  pokaz("Zero-positions mask...", file=file.log.loop, echo=echo.loop)
   zero.mask = (v.end == 0) | (v.beg == 0)
   v.end[zero.mask] = 0
   v.beg[zero.mask] = 0
@@ -313,7 +314,7 @@ for(s.comb in pref.combinations){
   v.beg[zero.len.mask] = 0
   
   # ---- Checkups for duplicates ----
-  pokaz("Checkups for duplicates...")
+  pokaz("Checkups for duplicates...", file=file.log.loop, echo=echo.loop)
   for(icol in 1:ncol(v.len)){
     # Guard with anyDuplicated over non-zero entries (short-circuits); the full
     # dup value set is only recomputed to build the error message on failure.
@@ -340,7 +341,7 @@ for(s.comb in pref.combinations){
   }
   
   # ---- Subdivide into categories ----
-  pokaz("Subdivide into categories...")
+  pokaz("Subdivide into categories...", file=file.log.loop, echo=echo.loop)
   breaks$single = rowSums(v.len != 0)
   breaks$len.acc = rowMax(v.len)
   v.len[v.len == 0] <- NA
@@ -365,7 +366,7 @@ for(s.comb in pref.combinations){
     flanks.raw = lapply(flanks.raw, function(m) m[-idx.single.extra, , drop=FALSE])
   }
 
-  pokaz("Save...")
+  pokaz("Save...", file=file.log.loop, echo=echo.loop)
   # flanks.raw and breaks.extra are for comb_04b: merged breaks are rebuilt from them
   all.local.objects <- c("breaks", "v.end", "v.beg", "accessions", "flanks.raw", "breaks.extra")
   # The next script of this step (comb_04b) reads this one and writes the final

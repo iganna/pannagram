@@ -61,6 +61,11 @@ split_chr="${split_chr:-F}"
 FASTGA_MAX_T=32
 cores_ga=$(( cores < FASTGA_MAX_T ? cores : FASTGA_MAX_T ))
 
+# FastGA and GIXmake sometimes crash (segmentation fault, a race between their threads),
+# and the same command works the next time: several attempts, without core dumps
+n_try=3
+ulimit -S -c 0
+
 if [ -n "${FASTGA_BIN}" ]; then
     export PATH="${FASTGA_BIN%/}:${PATH}"
 fi
@@ -130,7 +135,15 @@ if [ ! -f "${path_ga}reference.gix" ]; then
     [ "$cores_ga" -lt "$cores" ] && echo "FastGA threads: ${cores_ga} (of ${cores} cores)" >> "$file_log_ref"
     python3 "$pairs_ga" ref --tasks "$file_tasks" --path_chrom "$path_chrom" --ref "$ref_name" \
             --out "$file_ref" --names "$file_names" >> "$file_log_ref" 2>&1
-    GIXmake -T"${cores_ga}" -P"${tmp_dir}" "$file_ref" "${path_ga}reference" >> "$file_log_ref" 2>&1
+    for ((i_try=1; i_try<=n_try; i_try++)); do
+        GIXmake -T"${cores_ga}" -P"${tmp_dir}" "$file_ref" "${path_ga}reference" >> "$file_log_ref" 2>&1 && break
+        echo "GIXmake has failed, attempt ${i_try} of ${n_try}" >> "$file_log_ref"
+        rm -f "${path_ga}".reference.* "${path_ga}reference.1gdb" "${path_ga}reference.gix"
+    done 2>> "$file_log_ref"
+    if [ ! -f "${path_ga}reference.gix" ]; then
+        echo "GIXmake has failed, see ${file_log_ref}" 1>&2
+        exit 1
+    fi
 fi
 
 # ----------------------------------------------------------------------------
@@ -156,32 +169,38 @@ for acc_name in "${accessions[@]}"; do
     if grep -q '^>' "$file_query"; then
         set +e
         set -o pipefail
-        if [ "$split_chr" == "T" ]; then
-            # one FastGA per query chromosome, all of them at once
-            path_split="${path_ga}split_${acc_name}/"
-            mkdir -p "$path_split"
-            awk -v d="$path_split" '/^>/ { n++; f = d "chr" n ".fasta" } { print > f }' "$file_query"
-            n_chr=$(ls "$path_split" | wc -l)
-            n_threads=$(( cores / n_chr > 0 ? cores / n_chr : 1 ))
-            (( n_threads > FASTGA_MAX_T )) && n_threads=$FASTGA_MAX_T
-            ls "${path_split}"chr*.fasta \
-              | parallel --will-cite -j "$n_chr" \
-                    "FastGA -T${n_threads} -P${tmp_dir} -pafS -i${fga_ident} -l${min_len} {} ${path_ga}reference.gix > {.}.paf" \
-                    2>> "$file_log"
-            status_fga=$?
-            cat "${path_split}"*.paf \
-              | python3 "$pairs_ga" pairs --tasks "$file_tasks" --names "$file_names" --acc "$acc_name" \
-                        --p_ident "$p_ident" --min_len "$min_len" --threads "$cores" >> "$file_log" 2>&1
-            status=$?
-            [ $status_fga -eq 0 ] || status=$status_fga
-            rm -rf "$path_split"
-        else
-            FastGA -T"${cores_ga}" -P"${tmp_dir}" -pafS -i"${fga_ident}" -l"${min_len}" \
-                   "$file_query" "${path_ga}reference.gix" 2>> "$file_log" \
-              | python3 "$pairs_ga" pairs --tasks "$file_tasks" --names "$file_names" --acc "$acc_name" \
-                        --p_ident "$p_ident" --min_len "$min_len" --threads "$cores" >> "$file_log" 2>&1
-            status=$?
-        fi
+        for ((i_try=1; i_try<=n_try; i_try++)); do
+            # Index of the query from a crashed attempt
+            rm -f "${path_ga}".query_"${acc_name}".* "${path_ga}"query_"${acc_name}".1gdb "${path_ga}"query_"${acc_name}".gix
+            if [ "$split_chr" == "T" ]; then
+                # one FastGA per query chromosome, all of them at once
+                path_split="${path_ga}split_${acc_name}/"
+                mkdir -p "$path_split"
+                awk -v d="$path_split" '/^>/ { n++; f = d "chr" n ".fasta" } { print > f }' "$file_query"
+                n_chr=$(ls "$path_split" | wc -l)
+                n_threads=$(( cores / n_chr > 0 ? cores / n_chr : 1 ))
+                (( n_threads > FASTGA_MAX_T )) && n_threads=$FASTGA_MAX_T
+                ls "${path_split}"chr*.fasta \
+                  | parallel --will-cite -j "$n_chr" \
+                        "FastGA -T${n_threads} -P${tmp_dir} -pafS -i${fga_ident} -l${min_len} {} ${path_ga}reference.gix > {.}.paf" \
+                        2>> "$file_log"
+                status_fga=$?
+                cat "${path_split}"*.paf \
+                  | python3 "$pairs_ga" pairs --tasks "$file_tasks" --names "$file_names" --acc "$acc_name" \
+                            --p_ident "$p_ident" --min_len "$min_len" --threads "$cores" >> "$file_log" 2>&1
+                status=$?
+                [ $status_fga -eq 0 ] || status=$status_fga
+                rm -rf "$path_split"
+            else
+                FastGA -T"${cores_ga}" -P"${tmp_dir}" -pafS -i"${fga_ident}" -l"${min_len}" \
+                       "$file_query" "${path_ga}reference.gix" 2>> "$file_log" \
+                  | python3 "$pairs_ga" pairs --tasks "$file_tasks" --names "$file_names" --acc "$acc_name" \
+                            --p_ident "$p_ident" --min_len "$min_len" --threads "$cores" >> "$file_log" 2>&1
+                status=$?
+            fi
+            [ $status -eq 0 ] && break
+            echo "FastGA has failed, attempt ${i_try} of ${n_try}" >> "$file_log"
+        done 2>> "$file_log"
         set +o pipefail
         set -e
         if [ $status -ne 0 ]; then

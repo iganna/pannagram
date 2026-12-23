@@ -10,11 +10,18 @@ args = commandArgs(trailingOnly=TRUE)
 option_list = list(
   make_option("--file.giant",  type = "character", default = NULL, help = "FASTA with giant SVs"),
   make_option("--file.chunks", type = "character", default = NULL, help = "Output FASTA with chunks"),
-  make_option("--chunk.len",   type = "integer",   default = 1000, help = "Length of chunks")
+  make_option("--chunk.len",   type = "integer",   default = 1000, help = "Length of chunks"),
+  make_option("--path.log", type = "character", default = NULL, help = "Path for log files"),
+  make_option("--log.level", type = "character", default = NULL, help = "Level of log to be shown on the screen")
 );
 
 opt_parser = OptionParser(option_list=option_list);
 opt = parse_args(opt_parser, args = args);
+
+# ***********************************************************************
+# ---- Logging ----
+
+source(system.file("utils/chunk_logging.R", package = "pannagram")) # a common code for all R logging
 
 file.giant = opt$file.giant
 if(!file.exists(file.giant)) stop(paste0('No file with giant SVs!', file.giant))
@@ -23,13 +30,13 @@ file.chunks = opt$file.chunks
 if(is.null(file.chunks)) stop('File with chunks is not specified')
 
 chunk.len = opt$chunk.len
-pokaz('Length of chunks', chunk.len)
+pokaz('Length of chunks', chunk.len, file=file.log.main, echo=echo.main)
 
 # ***********************************************************************
 # ---- Chunks ----
 
 sv.seqs = readFasta(file.giant)
-pokaz('Number of giant SVs', length(sv.seqs))
+pokaz('Number of giant SVs', length(sv.seqs), file=file.log.main, echo=echo.main)
 
 # Chunk name: <SV name>|<position of the chunk start in the SV>
 seqs.chunks = c()
@@ -51,5 +58,5 @@ for(s.name in names(sv.seqs)){
   seqs.chunks = c(seqs.chunks, s.chunks)
 }
 
-pokaz('Number of chunks', length(seqs.chunks))
+pokaz('Number of chunks', length(seqs.chunks), file=file.log.main, echo=echo.main)
 writeFasta(seqs.chunks, file.chunks)

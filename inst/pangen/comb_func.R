@@ -267,7 +267,6 @@ solveLong2 <- function(breaks, breaks.init, len.max) {
   
   idx.rem.init <- c()
   for (irow in idx.to.solve) {
-    pokaz(irow)
     pos.b <- breaks$idx.beg[irow]
     pos.e <- breaks$idx.end[irow]
     n <- pos.e - pos.b + 1

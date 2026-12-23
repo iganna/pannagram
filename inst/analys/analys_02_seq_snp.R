@@ -1,4 +1,4 @@
-# Consensus sequences and SNPs in one pass (INTERVAL format, pannagram_n)
+# Consensus sequences and SNPs in one pass (INTERVAL format)
 # The same output as `-seq` + `-snp` (seq_cons_*.fasta, snps_*_pangen.vcf, snps_*_<acc>.vcf),
 # but the sequences are built straight from the intervals and chromosomes:
 #   Stage 1, parallel by (combination, accession): the sequence of the accession
@@ -37,7 +37,8 @@ option_list = list(
   make_option("--singer",            type = "character", default = 'F',          help = "Also save the VCF for SINGER (singer_*.vcf)"),
   make_option("--len.win",           type = "integer",   default = 0,            help = "Length of the window in stage 2 (0 - automatic)"),
   make_option("--cores",             type = "integer",   default = 1,            help = "Number of cores to use for parallel processing"),
-  make_option("--log.level",         type = "character", default = NULL,         help = "Level of log to be shown on the screen")
+  make_option("--log.level",         type = "character", default = NULL,         help = "Level of log to be shown on the screen"),
+  make_option("--path.log", type = "character", default = NULL, help = "Path for log files")
 );
 
 opt_parser = OptionParser(option_list=option_list);
@@ -59,7 +60,7 @@ acc.vcf = opt$acc
 nts.raw = charToRaw('ACGT')
 gap.raw = charToRaw('-')
 
-# Complement of raw nucleotides (the same as in analys_02_seq_cons_n.R)
+# Complement of raw nucleotides (the same as in analys_02_seq_cons.R)
 compl.raw = as.raw(0:255)
 compl.raw[utf8ToInt('ACGTRYSWKMBDHVN') + 1] = charToRaw('TGCAYRSWMKVHDBN')
 
@@ -129,7 +130,7 @@ if(num.cores > 1){
 # ***********************************************************************
 # ---- Stage 1: sequences of accessions on the pangenome axis ----
 
-pokaz('Stage 1: sequences of accessions..')
+pokaz('Stage 1: sequences of accessions..', file=file.log.main, echo=echo.main)
 
 tasks = do.call(rbind, lapply(names(combs), function(s.comb)
   data.frame(s.comb = s.comb, acc = combs[[s.comb]]$accessions)))
@@ -170,7 +171,7 @@ tmp = foreach(i.task = 1:nrow(tasks), .packages = c('rhdf5', 'crayon', 'pannagra
 # ***********************************************************************
 # ---- Stage 2: consensus and SNPs by windows ----
 
-pokaz('Stage 2: consensus and SNPs..')
+pokaz('Stage 2: consensus and SNPs..', file=file.log.main, echo=echo.main)
 
 # Part of the raw sequence
 readRawWin <- function(file, p.beg, p.end){
@@ -205,7 +206,7 @@ saveVCFpar <- function(snp.val, snp.pos, chr.name, file.vcf, snp.ref, singer = F
 }
 
 for(s.comb in names(combs)){
-  pokaz('* Combination', s.comb)
+  pokaz('* Combination', s.comb, file=file.log.main, echo=echo.loop)
   accessions = combs[[s.comb]]$accessions
   len.pan = combs[[s.comb]]$len.pan
   files.raw = file.raw(s.comb, accessions)
@@ -241,7 +242,8 @@ for(s.comb in names(combs)){
   # ---- Consensus sequence ----
   i.chr = comb2ref(s.comb)
   s.cons = unlist(lapply(res, `[[`, 's.cons'))
-  if(sum(s.cons == charToRaw('N')) > 0) pokazAttention('Some nucleotides are N:', sum(s.cons == charToRaw('N')))
+  if(sum(s.cons == charToRaw('N')) > 0) pokazAttention('Some nucleotides are N:', sum(s.cons == charToRaw('N')),
+                                                       file=file.log.main)
   s.cons.fasta = rawToChar(s.cons)
   names(s.cons.fasta) = paste0('PanGen_Chr', i.chr)
   file.seq.cons = paste0(path.seq, 'seq_cons_', s.comb, ref.suff, seq.suff, '.fasta')
@@ -258,8 +260,8 @@ for(s.comb in names(combs)){
   snp.ref = strsplit(rawToChar(s.cons[pos]), '')[[1]]
   rm(res, s.cons)
 
-  if (length(pos) == 0) pokaz("No SNPs were found..")
-  pokaz('Number of SNPs:', length(pos))
+  if (length(pos) == 0) pokaz("No SNPs were found..", file=file.log.main, echo=echo.loop)
+  pokaz('Number of SNPs:', length(pos), file=file.log.main, echo=echo.loop)
 
   file.vcf = paste0(path.snp, "snps_", s.comb, ref.suff, seq.suff, "_pangen.vcf")
   saveVCFpar(snp.val, pos, chr.name = paste0("PanGen_Chr", i.chr), file.vcf = file.vcf,
@@ -273,7 +275,7 @@ for(s.comb in names(combs)){
 
   # ---- VCF-file in coordinates of the accession ----
   if(acc != ''){
-    pokaz('Save VCF-file for the accession', acc, "...")
+    pokaz('Save VCF-file for the accession', acc, "...", file=file.log.main, echo=echo.loop)
 
     pos.acc = ivlAccAt(h5IvlRead(combs[[s.comb]]$file.comb, acc), pos)
     snp.val.acc = snp.val[pos.acc != 0, , drop = FALSE]
@@ -319,4 +321,4 @@ if(num.cores > 1) stopCluster(myCluster)
 invisible(file.remove(tasks$file.raw))
 if(length(list.files(path.tmp)) == 0) unlink(path.tmp, recursive = TRUE)
 
-pokaz('Done.')
+pokaz('Done.', file=file.log.main, echo=echo.main)

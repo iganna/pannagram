@@ -53,8 +53,8 @@ PARAMETERS EXPLAINED:
     -cores CORES                    Number of cores for parallel processing. Default is 1;
     -log LOG_LEVEL                  The level of logging to be shown on the screen;
                                     Options: 
-                                        0 - off
-                                        1 - step names (default)
+                                        0 - off (only errors)
+                                        1 - step names and warnings (default)
                                         2 - step progress
                                         3 - full logging (visible only with '-cores 1')
         
@@ -95,13 +95,13 @@ PARAMETERS EXPLAINED:
     * Tuning parameters:
         -no_plot                    Flag to skip the synteny plotting step (step numbering is preserved);
         -keep_inter                 Flag to keep intermediate files, which are removed by default;
-        -no_trans                   pannagram_n: skip the translocation check (trans_*.h5);
-        -fastga                     pannagram_n: FastGA on whole genomes (default),
+        -no_trans                   skip the translocation check (trans_*.h5);
+        -fastga                     FastGA on whole genomes (default),
                                     -part_len and -word_size are not used; gaps stay with BLAST;
                                     FastGA must be in PATH or in the folder \$FASTGA_BIN;
-        -blast                      pannagram_n: BLAST of parts instead of FastGA;
+        -blast                      BLAST of parts instead of FastGA;
                                     a running project keeps its aligner, a change needs another -path_project;
-        -extra_aligner D|Dplus      pannagram_n: aligner of the extra long fragments (both comb_12):
+        -extra_aligner D|Dplus      aligner of the extra long fragments (both comb_12):
                                     D - Boundary D (default), Dplus - D and one pass of D+;
                                     a change recomputes the extra stages from comb_12_extra1;
         -include_repeats            Flag to keep repeats (they are filtered by default);

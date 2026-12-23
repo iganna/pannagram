@@ -21,10 +21,17 @@ option_list = list(
   make_option("--path.sv",    type = "character", default = NULL, help = "Path to the sv dir of the project"),
   make_option("--similarity", type = "integer",   default = 85,   help = "Similarity of the families"),
   make_option("--coverage",   type = "integer",   default = 85,   help = "Coverage of the families"),
-  make_option("--path.out",   type = "character", default = NULL, help = "Where to write, default <path.sv>/graphs_<sim>_<cov>/")
+  make_option("--path.out",   type = "character", default = NULL, help = "Where to write, default <path.sv>/graphs_<sim>_<cov>/"),
+  make_option("--path.log", type = "character", default = NULL, help = "Path for log files"),
+  make_option("--log.level", type = "character", default = NULL, help = "Level of log to be shown on the screen")
 )
 
 opt = parse_args(OptionParser(option_list = option_list), args = args)
+
+# ***********************************************************************
+# ---- Logging ----
+
+source(system.file("utils/chunk_logging.R", package = "pannagram")) # a common code for all R logging
 
 path.sv = opt$path.sv
 if(is.null(path.sv) || !dir.exists(path.sv)) stop(paste0('No SV dir: ', path.sv))
@@ -39,7 +46,7 @@ file.edge = file.path(path.sv, paste0('edges_families_', suff, '.txt'))
 file.nest = file.path(path.sv, paste0('nestedness_sv_large_', suff, '.txt'))
 for(f in c(file.fam, file.edge, file.nest)) {
   if(!file.exists(f)) {
-    pokazAttention(paste0('No file: ', f), '- per-family pieces will not be generated.')
+    pokazAttention(paste0('No file: ', f), '- per-family pieces will not be generated.', file=file.log.main)
     quit(save = "no")
   }
 }
@@ -52,14 +59,14 @@ for(f in c(file.fam, file.edge, file.nest)) {
 fam = fread(file.fam, sep = '\t', header = FALSE, data.table = FALSE)
 colnames(fam) = c('sv', 'family')
 fam$family = as.character(fam$family)
-pokaz('SVs in families:', nrow(fam), 'families:', length(unique(fam$family)))
+pokaz('SVs in families:', nrow(fam), 'families:', length(unique(fam$family)), file=file.log.main, echo=echo.main)
 
 edges = fread(file.edge, sep = '\t', header = FALSE, data.table = FALSE)[, 1:2]
 colnames(edges) = c('v1', 'v2')
-pokaz('Edges of the final graph:', nrow(edges))
+pokaz('Edges of the final graph:', nrow(edges), file=file.log.main, echo=echo.main)
 
 nest = fread(file.nest, sep = '\t', header = TRUE, data.table = FALSE)
-pokaz('Rows of the nestedness table:', nrow(nest))
+pokaz('Rows of the nestedness table:', nrow(nest), file=file.log.main, echo=echo.main)
 
 # ***********************************************************************
 # ---- Cutting ----
@@ -71,7 +78,7 @@ f.t = name2fam[nest$name.target]
 keep = !is.na(f.q) & !is.na(f.t) & (f.q == f.t)
 nest = nest[keep, , drop = FALSE]
 nest$family = f.q[keep]
-pokaz('Rows inside the families:', nrow(nest))
+pokaz('Rows inside the families:', nrow(nest), file=file.log.main, echo=echo.main)
 
 # Which of the pairs survived the cleaning of the graph. The edges are directed:
 # `getGraphFromNestedness` puts query->target and target->query separately, each
@@ -80,7 +87,7 @@ pokaz('Rows inside the families:', nrow(nest))
 # present, one of them, or something else.
 
 by.fam = split(seq_len(nrow(nest)), nest$family)
-pokaz('Writing', length(by.fam), 'files to', path.out)
+pokaz('Writing', length(by.fam), 'files to', path.out, file=file.log.main, echo=echo.main)
 
 if(length(by.fam) > 0){
   info = data.frame(family = names(by.fam), n.members = 0L, n.pairs = 0L,
@@ -112,9 +119,10 @@ for(i in seq_along(by.fam)){
 file.info.out = file.path(path.out, 'index.txt')
 write.table(info, file.info.out, sep = '\t', quote = FALSE, row.names = FALSE)
 
-pokaz('Index:', file.info.out)
-pokaz('Families where no pair has both directions in the graph:', sum(info$n.both == 0))
+pokaz('Index:', file.info.out, file=file.log.main, echo=echo.main)
+pokaz('Families where no pair has both directions in the graph:', sum(info$n.both == 0),
+      file=file.log.main, echo=echo.main)
 if(nrow(info) > 0){
   pokaz('Share of members having a pair with both directions:',
-        round(sum(info$n.sv.both) / sum(info$n.members), 3))
+        round(sum(info$n.sv.both) / sum(info$n.members), 3), file=file.log.main, echo=echo.main)
 }

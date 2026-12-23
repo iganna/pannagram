@@ -26,12 +26,19 @@ option_list = list(
   make_option("--similarity", type = "integer", default = 85, help = "Similarity"),
   make_option("--coverage", type = "integer", default = 85, help = "Coverage"),
   make_option("--cores", type = "integer", default = 1, help = "Number of cores to use for parallel processing"),
-  make_option("--flag.plot", type = "logical", default = TRUE, help = "Enable plotting (default: TRUE)")
+  make_option("--flag.plot", type = "logical", default = TRUE, help = "Enable plotting (default: TRUE)"),
+  make_option("--path.log", type = "character", default = NULL, help = "Path for log files"),
+  make_option("--log.level", type = "character", default = NULL, help = "Level of log to be shown on the screen")
 )
 
 
 opt_parser = OptionParser(option_list=option_list);
 opt = parse_args(opt_parser, args = args);
+
+# ***********************************************************************
+# ---- Logging ----
+
+source(system.file("utils/chunk_logging.R", package = "pannagram")) # a common code for all R logging
 
 # print(opt)
 
@@ -45,7 +52,7 @@ path.figures <- opt$path.figures
 if(!dir.exists(path.figures)) stop(paste0('No SV figures dir', path.figures))
 
 file.nestedness <- opt$file.nestedness
-pokaz(file.nestedness)
+pokaz(file.nestedness, file=file.log.main, echo=echo.main)
 
 # ***********************************************************************
 # ---- Variables ----
@@ -53,7 +60,7 @@ sim.cutoff = opt$similarity
 cov.cutoff = opt$coverage
 
 suff.cutoffs = paste0(sim.cutoff, '_', cov.cutoff)
-pokaz('Cutoff suffix', suff.cutoffs)
+pokaz('Cutoff suffix', suff.cutoffs, file=file.log.main, echo=echo.main)
 
 dominant.effect = 0.7
 
@@ -83,21 +90,21 @@ canPlotGraph <- function(edges, name = ''){
   n.edges = nrow(edges)
   if((n.nodes > max.plot.nodes) || (n.edges > max.plot.edges)){
     pokazAttention('Graph', name, 'has', n.nodes, 'nodes and', n.edges, 'edges',
-                   '(max', max.plot.nodes, 'nodes and', max.plot.edges, 'edges). Plot is skipped.')
+                   '(max', max.plot.nodes, 'nodes and', max.plot.edges, 'edges). Plot is skipped.', file=file.log.main)
     return(FALSE)
   }
   return(TRUE)
 }
 
 # Echo
-show.echo = T
+show.echo = echo.main
 
 # ***********************************************************************
 # ---- Reading the data ----
-if(show.echo) pokaz('Reading the data...')
+pokaz('Reading the data...', file=file.log.main, echo=echo.main)
 
 if(!file.exists(file.nestedness)){
-  pokazAttention('All SVs are different, can not biuld a graph.')
+  pokazAttention('All SVs are different, can not biuld a graph.', file=file.log.main)
   quit(save = "no", status = 0)
 }
 
@@ -106,7 +113,7 @@ seqs = readFasta(file.path(path.sv, 'seq_sv_large.fasta'))
 
 # ***********************************************************************
 # ---- Get initial edges ----
-if(show.echo) pokaz('Get initial edges...')
+pokaz('Get initial edges...', file=file.log.main, echo=echo.main)
 
 nestedness = filterNestedness(nestedness,
                               min.len = min.len,
@@ -142,7 +149,7 @@ if(flag.plot && (nrow(edges.init) > 0) && canPlotGraph(edges.init, 'init')){
 # ***********************************************************************
 # ---- Remain those nodes, that have at least two sequences + Length cutoff ----
 
-if(show.echo) pokaz('Remain those node, that have at least two sequences + Length cutoff...')
+pokaz('Remain those node, that have at least two sequences + Length cutoff...', file=file.log.main, echo=echo.main)
 nestedness.major = filterNestedness(nestedness,
                                     cov.cutoff = cov.cutoff,
                                     min.copy = min.copy)
@@ -150,7 +157,7 @@ nestedness.major = filterNestedness(nestedness,
 edges.major = getGraphFromNestedness(nestedness.major, cov.cutoff = cov.cutoff)
 
 if(nrow(edges.major) == 0){
-  pokaz('Not echough SVs to build the graph')
+  pokaz('Not echough SVs to build the graph', file=file.log.main, echo=echo.main)
   quit(save = "no")
 }
 
@@ -187,7 +194,7 @@ if(flag.plot && canPlotGraph(edges.major, 'no_singletons')){
 # if(T){
 if(flag.plot){
   
-  if(show.echo) pokaz('Create a compact graph...')
+  pokaz('Create a compact graph...', file=file.log.main, echo=echo.main)
   
   graph.compact = getGraphCompact(edges.major)
   edges.compact = graph.compact$edges
@@ -360,7 +367,7 @@ if(flag.plot){
 # ---- Solve Umbrella ----
 
 edges.major.no.umbrella <- solveUmbrellaNodes(edges = edges.major.no.forks,
-                                              seqs = seqs, show.echo=T)
+                                              seqs = seqs, show.echo=show.echo)
 
 
 # ***********************************************************************
@@ -408,22 +415,22 @@ if(flag.plot){
 # file.intermediate = paste0(path.sv, "tmp_workspace.RData")
 # save(list = ls("edges.major.no.umbrella", "edges.init"), file = file.intermediate)
 
-if(show.echo)  pokaz('Put all SVs back with dominant effect...')
+pokaz('Put all SVs back with dominant effect...', file=file.log.main, echo=echo.main)
 
 edges.solved = putEdgesBack(edges = edges.major.no.umbrella, 
                             edges.init = edges.init,
                             dominant.effect = dominant.effect, 
-                            show.echo=T)
+                            show.echo=show.echo)
 
 # No second round of shortcuts, forks and umbrellas: putEdgesBack adds SVs only inside the existing components
 # and only nested into the existing SVs. Partial copies of one element are not transitively nested, 
 # so the second round would split the components on false forks and umbrellas.
 
-pokaz('Filter components')
+pokaz('Filter components', file=file.log.main, echo=echo.main)
 edges.solved <- filterEdges(edges.solved, min.comp.size = min.comp.size)
 
 if(nrow(edges.solved) == 0){
-  pokaz('Not echough SVs to build the graph')
+  pokaz('Not echough SVs to build the graph', file=file.log.main, echo=echo.main)
   quit(save = "no")
 }
 

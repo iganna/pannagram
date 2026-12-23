@@ -1,10 +1,14 @@
-#' How the output files look like:
+#' INTERVAL FORMAT. How the output files look like:
 #'     group           name       otype   dclass      dim
-#'         /           accs   H5I_GROUP                  
-#'     /accs              0 H5I_DATASET    FLOAT 28940631
-#'     /accs          10002 H5I_DATASET    FLOAT 28940631
-#'     /accs          10015 H5I_DATASET    FLOAT 28940631
-#'     
+#'         /           accs   H5I_GROUP
+#'         /            len H5I_DATASET    FLOAT        1
+#'     /accs              0 H5I_DATASET  INTEGER   1234 x 5
+#'     /accs          10002 H5I_DATASET  INTEGER   2871 x 5
+#'
+#' Each /accs/<acc> is an interval table  pan.beg | acc.beg | len | delta | block
+#' (see utils/interval_func.R). The pangenome length is stored explicitly in /len,
+#' it is no longer implied by the dataset dimension.
+#'
 #' In combo-files the reference accession column will not have zeros, because it will participate further lika a function.
 
 suppressMessages({
@@ -49,6 +53,7 @@ source(system.file("utils/chunk_logging.R", package = "pannagram")) # a common c
 # ---- HDF5 ----
 
 source(system.file("utils/chunk_hdf5.R", package = "pannagram")) # a common code for variables in hdf5-files
+source(system.file("utils/interval_func.R", package = "pannagram")) # interval codec + hdf5 layer
 
 # ***********************************************************************
 # ---- Values of parameters ----
@@ -180,25 +185,17 @@ loop.function <- function(s.comb,
     pokaz('Base len', base.len, file=file.log.loop, echo=echo.loop)
     # saveRDS(x, 'tmp.rds')
 
-    # Get query coordinates in base order
-    x.corr = getCorresp2BaseSign(x, base.len)
+    # Get query coordinates in base order, as intervals
+    ivl.corr = getCorresp2BaseIvl(x)
+    if(ivlHasDup(ivl.corr, signed = TRUE)) stop('DUPLICSTIONS')
 
-    # anyDuplicated short-circuits and avoids allocating the full duplicated() logical over
-    # x.corr (length base.len, up to ~62M); only recompute the count on the (rare) error path.
-    x.corr.nz = x.corr[x.corr != 0]
-    if(anyDuplicated(x.corr.nz) > 0) stop('DUPLICSTIONS', sum(duplicated(x.corr.nz)))
-    rmSafe(x.corr.nz)
-
-    # Write into file (idempotent: drop a possibly half-written dataset if present)
-    suppressMessages({
-      try(h5delete(file.comb, paste0(gr.accs.e, '', acc)), silent = TRUE)
-      h5write(x.corr, file.comb, paste0(gr.accs.e, '', acc))
-    })
+    # Write into file (idempotent)
+    h5IvlWrite(file.comb, acc, ivl.corr, base.len)
 
     # ---- Checkpoint marker: accession fully written ----
     markDone(acc.id, file=file.log.loop, echo=echo.loop)
 
-    rmSafe(x.corr)
+    rmSafe(ivl.corr)
     rmSafe(x)
     rmSafe(v)
     rmSafe(idx.tmp.acc)
@@ -207,13 +204,10 @@ loop.function <- function(s.comb,
   
   suppressMessages({
     try(h5delete(file.comb, v.ref.name), silent = TRUE)
-    try(h5delete(file.comb, v.len), silent = TRUE)
-    try(h5delete(file.comb, paste0(gr.accs.e, '', base.acc.ref)), silent = TRUE)
     h5write(base.acc.ref, file.comb, v.ref.name)
-    h5write(base.len, file.comb, v.len)
-
-    h5write(1:base.len, file.comb, paste0(gr.accs.e, '', base.acc.ref))
   })
+  h5PanLenSet(file.comb, base.len)
+  h5IvlWrite(file.comb, base.acc.ref, ivlFromPieces(1, base.len, 1), base.len)
 
   H5close()
 
@@ -246,6 +240,7 @@ if(num.cores == 1){
   # Set the number of cores for parallel processing
   myCluster <- makeCluster(num.cores, type = "PSOCK")
   registerDoParallel(myCluster)
+  parallel::clusterEvalQ(myCluster, source(system.file("utils/interval_func.R", package = "pannagram")))
 
   # Assign a stable worker id (1..N) to each worker -> bounded, reused file names
   parallel::clusterApply(myCluster, seq_len(num.cores),

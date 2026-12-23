@@ -42,18 +42,10 @@ while [ $# -gt 0 ]; do
         -one_step | -1s) one_step="T";      shift 1 ;;
         -no_plot|-noplot) no_plot="T";      shift 1 ;; # skip the synteny plotting step (numbering is preserved)
         -keep_inter|-keep_intermediate) keep_inter="T"; shift 1 ;;
-        -no_trans)       no_trans="T";      shift 1 ;; # pannagram_n: skip the translocation check
-        -fastga)                                       # pannagram_n: FastGA on whole genomes (default)
-            if [ "$flag_n" != "T" ]; then
-                pokaz_error "Option -fastga works only in pannagram_n"
-                exit 1
-            fi
+        -no_trans)       no_trans="T";      shift 1 ;; # skip the translocation check
+        -fastga)                                       # FastGA on whole genomes (default)
             PANNAGRAM_ALIGNER="fastga_whole"; shift 1 ;;
-        -blast)                                        # pannagram_n: BLAST of parts instead of FastGA
-            if [ "$flag_n" != "T" ]; then
-                pokaz_error "Option -blast works only in pannagram_n"
-                exit 1
-            fi
+        -blast)                                        # BLAST of parts instead of FastGA
             PANNAGRAM_ALIGNER="blast"; shift 1 ;;
         
         
@@ -76,7 +68,7 @@ while [ $# -gt 0 ]; do
         -p_ident)        p_ident="$2";     shift 2 ;; # percent of identity
         -p_ident_gap)    p_ident_gap="$2"; shift 2 ;; # percent of identity of gaps
         -max_len_gap)    max_len_gap="$2"; shift 2 ;; # Max length that can be aligned with MAFFT
-        -extra_aligner)  extra_aligner="$2"; shift 2 ;; # pannagram_n: aligner of the extra long fragments, D or Dplus
+        -extra_aligner)  extra_aligner="$2"; shift 2 ;; # aligner of the extra long fragments, D or Dplus
 
         -one2one)        one2one="T"; shift 1 ;;                 # do compare chroms one-to-one (default in REF and MSA modes)
         -all2all)        one2one="F"; shift 1 ;;                 # do compare chroms all-to-all (default in PRE mode)

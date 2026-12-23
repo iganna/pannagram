@@ -1,7 +1,7 @@
 # ============================================================================
-#  Annotation groups: functions behind analys_05_annogroups_n.R
+#  Annotation groups: functions behind analys_05_annogroups.R
 #
-#  INTERVAL FORMAT (_n): the alignment is read as interval tables
+#  INTERVAL FORMAT: the alignment is read as interval tables
 #  (see utils/interval_func.R), nothing is expanded to the pangenome length.
 #
 #  The file is sourced by the script and is not a part of the library.

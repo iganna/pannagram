@@ -1,6 +1,6 @@
 # Annotation groups
 #
-# INTERVAL FORMAT (_n).
+# INTERVAL FORMAT.
 # Input:  GFF files of the accessions (<acc>.gff; not every accession needs one)
 #         and the pangenome alignment.
 # Output: annogroups.txt     - groups of genes that occupy the same place of the pangenome
@@ -19,7 +19,7 @@ suppressMessages({
 
 source(system.file("utils/chunk_hdf5.R", package = "pannagram"))
 source(system.file("utils/interval_func.R", package = "pannagram")) # interval codec + hdf5 layer
-source(system.file("analys/annogroup_func_n.R", package = "pannagram"))
+source(system.file("analys/annogroup_func.R", package = "pannagram"))
 
 # ***********************************************************************
 args = commandArgs(trailingOnly=TRUE)
@@ -68,10 +68,11 @@ if(!dir.exists(path.gff)) dir.create(path.gff, recursive = TRUE)
 
 path.chr <- if(isNull(opt$path.chr)) NULL else addSlash(opt$path.chr)
 if(!is.null(path.chr) && !dir.exists(path.chr)){
-  pokazAttention('No directory with chromosomes:', path.chr)
+  pokazAttention('No directory with chromosomes:', path.chr, file=file.log.main)
   path.chr <- NULL
 }
-if(is.null(path.chr)) pokazAttention('Chromosomes are not provided, coding sequences of the projected models are not checked.')
+if(is.null(path.chr)) pokazAttention('Chromosomes are not provided, coding sequences of the projected models are not checked.',
+                                     file=file.log.main)
 
 s.chr <- opt$s.chr
 id.prefix <- opt$id.prefix
@@ -104,30 +105,33 @@ files.gff <- list.files(path = path.annot, pattern = "\\.(gff|gff3)$", full.name
 acc.files <- sub("\\.(gff|gff3)$", "", files.gff)
 if(any(!(acc.files %in% accessions))){
   pokazAttention('Annotations of accessions that are not in the alignment are skipped:',
-                 acc.files[!(acc.files %in% accessions)])
+                 acc.files[!(acc.files %in% accessions)], file=file.log.main)
 }
 files.gff <- files.gff[acc.files %in% accessions]
 acc.files <- acc.files[acc.files %in% accessions]
 if(length(files.gff) == 0){
-  pokazAttention('No GFF files for the aligned accessions in', path.annot, '(expected <accession>.gff). Nothing to do.')
+  pokazAttention('No GFF files for the aligned accessions in', path.annot, '(expected <accession>.gff). Nothing to do.',
+                 file=file.log.main)
   quit(save = "no", status = 0)
 }
 
-pokaz('Accessions in the alignment:', length(accessions), '; with annotation:', length(acc.files))
+pokaz('Accessions in the alignment:', length(accessions), '; with annotation:', length(acc.files),
+      file=file.log.main, echo=echo.main)
 
 gff.list <- list()
 for(i.file in seq_along(files.gff)){
   acc <- acc.files[i.file]
   gff <- annoReadGFF(paste0(path.annot, files.gff[i.file]))
   if(nrow(gff) == 0){
-    pokazAttention('No features in the annotation of', acc)
+    pokazAttention('No features in the annotation of', acc, file=file.log.main)
     next
   }
   gff <- annoHierarchy(gff)
   gff$chr <- annoChr(gff$V1, s.chr)
   if(all(is.na(gff$chr))){
     pokazAttention('Sequence names of', acc, 'do not match the format', paste0('"*', s.chr, 'N"'),
-                   ', for example:', gff$V1[1], '- the annotation is skipped. Check the chromosome format.')
+                   ', for example:', gff$V1[1], '- the annotation is skipped. Check the chromosome format.',
+                   file=file.log.main)
     next
   }
 
@@ -150,11 +154,11 @@ for(i.file in seq_along(files.gff)){
   gff$groups <- NA_character_
 
   gff.list[[acc]] <- gff
-  pokaz('Accession', acc, ': features', nrow(gff), ', top-level', sum(is.used))
+  pokaz('Accession', acc, ': features', nrow(gff), ', top-level', sum(is.used), file=file.log.main, echo=echo.loop)
 }
 acc.gff <- names(gff.list)
 if(length(acc.gff) == 0){
-  pokazAttention('No annotations to work with. Nothing to do.')
+  pokazAttention('No annotations to work with. Nothing to do.', file=file.log.main)
   quit(save = "no", status = 0)
 }
 
@@ -181,12 +185,12 @@ for(s.comb in s.combinations){
 
   q.chr <- as.integer(strsplit(s.comb, '_')[[1]][1])
   p.chr <- comb2ref(s.comb)
-  pokaz('Chromosome', s.comb)
+  pokaz('Chromosome', s.comb, file=file.log.main, echo=echo.loop)
 
   file.comb <- paste0(path.features.msa, aln.pref, s.comb, ref.suff, '.h5')
   accs.comb <- h5AccNames(file.comb)
   ivl.list <- list()
-  # either format: the interval tables of pannagram_n or the vectors of pannagram
+  # either format: the interval tables or the vectors of the former pannagram
   for(acc in accs.comb) ivl.list[[acc]] <- annoIvlPrep(h5IvlReadAny(file.comb, acc))
 
   # ---- Genes -> pangenome ----
@@ -227,7 +231,7 @@ for(s.comb in s.combinations){
                                stringsAsFactors = FALSE)
   }
   if(length(roots) == 0){
-    pokazAttention('No genes were placed on the chromosome', s.comb)
+    pokazAttention('No genes were placed on the chromosome', s.comb, file=file.log.main)
     next
   }
   roots <- do.call(rbind, roots)
@@ -371,7 +375,7 @@ for(s.comb in s.combinations){
 
       file.chr <- paste0(path.chr, acc, '_chr', q.chr, '.fasta')
       if(!file.exists(file.chr)){
-        pokazAttention('No chromosome file', file.chr)
+        pokazAttention('No chromosome file', file.chr, file=file.log.main)
         next
       }
       s.seq <- readFasta(file.chr)[1]
@@ -470,14 +474,14 @@ for(s.comb in s.combinations){
 
   pokaz('  groups:', n.gr, '; in clusters of several groups:', sum(groups$n.split > 1),
         '; with several genes per accession:', sum(groups$n.acc.multi > 0),
-        '; covered by genes of other groups:', sum(groups$n.shared > 0))
+        '; covered by genes of other groups:', sum(groups$n.shared > 0), file=file.log.main, echo=echo.loop)
   rm(ivl.list, proj.list, cds.src, cds.trg)
   rhdf5::h5closeAll()
   gc()
 }
 
 if(length(groups.all) == 0){
-  pokazAttention('No annotation groups were found.')
+  pokazAttention('No annotation groups were found.', file=file.log.main)
   quit(save = "no", status = 0)
 }
 
@@ -513,9 +517,11 @@ if(is.null(proj.tbl)){
 }
 writeTable(proj.tbl, paste0(path.res, 'projection.txt'))
 
-pokaz('Groups:', nrow(groups), '; lost genes:', nrow(lost))
-if(nrow(lost) > 0) pokaz('  lost by reason:', paste(names(table(lost$reason)), table(lost$reason), collapse = ', '))
-if(nrow(proj.tbl) > 0) pokaz('  projected models by status:', paste(names(table(proj.tbl$status)), table(proj.tbl$status), collapse = ', '))
+pokaz('Groups:', nrow(groups), '; lost genes:', nrow(lost), file=file.log.main, echo=echo.main)
+if(nrow(lost) > 0) pokaz('  lost by reason:', paste(names(table(lost$reason)), table(lost$reason), collapse = ', '),
+                         file=file.log.main, echo=echo.main)
+if(nrow(proj.tbl) > 0) pokaz('  projected models by status:', paste(names(table(proj.tbl$status)), table(proj.tbl$status), collapse = ', '),
+                             file=file.log.main, echo=echo.main)
 
 # ***********************************************************************
 # ---- GFF of the accessions and of the pangenome ----
@@ -568,4 +574,4 @@ gff.pan <- rbind(gff.groups, do.call(rbind, pangen.all))
 gff.pan <- gff.pan[order(gff.pan$ord.group, gff.pan$ord.acc), , drop = FALSE]
 writeGFF(gff.pan, paste0(path.res, 'pangen.gff'))
 
-pokaz('Results are in', path.res)
+pokaz('Results are in', path.res, file=file.log.main, echo=echo.main)

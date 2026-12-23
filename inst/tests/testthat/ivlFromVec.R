@@ -4,7 +4,6 @@ library(testthat)
 # the interval codec explicitly when it is not already on the search path.
 if(!exists("findRuns"))    source(system.file("utils/utils.R", package = "pannagram"))
 if(!exists("ivlFromVec"))  source(system.file("utils/interval_func.R", package = "pannagram"))
-if(!exists("defineBlocks"))  source(system.file("analys/analys_func.R", package = "pannagram"))
 
 # Reference implementations copied from the legacy (vector) code path, so the
 # interval codec is checked against what pannagram actually did before.
@@ -137,7 +136,7 @@ test_that("ivlBlockAt: 0 between blocks is not the same as past the end", {
   v[1:5]   <- 101:105        # block A: acc 101..105, plus strand
   v[11:15] <- -(310:306)     # block B: acc 306..310, minus strand
   ivl <- ivlFromVec(v)
-  ref <- defineBlocks(v)     # the legacy vector, length max(abs(v)) == 310
+  ref <- .refBlocksAcc(v)    # the legacy vector, length max(abs(v)) == 310
 
   expect_equal(length(ref), 310L)
   expect_equal(ivlBlockAt(ivl, 103), ref[103])     # inside block A

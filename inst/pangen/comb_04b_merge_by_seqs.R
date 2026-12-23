@@ -260,7 +260,7 @@ for(s.comb in pref.combinations){
   if(!file.exists(file.ws.pre)){
     # NOT marked as done on purpose: a missing input is a problem to look at, and
     # marking it would make the combination unreachable on the next run.
-    pokazAttention('File', file.ws.pre, 'does not exist, skip')
+    pokazAttention('File', file.ws.pre, 'does not exist, skip', file=file.log.loop)
     next
   }
   # Objects of the previous combination must not survive a load of an old workspace

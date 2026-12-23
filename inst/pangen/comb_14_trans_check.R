@@ -17,7 +17,7 @@ suppressMessages({
 source(system.file("utils/utils.R", package = "pannagram"))
 source(system.file("utils/interval_func.R", package = "pannagram"))
 source(system.file("pangen/synteny_func.R", package = "pannagram"))
-source(system.file("pangen/trans_func_n.R", package = "pannagram"))
+source(system.file("pangen/trans_func.R", package = "pannagram"))
 
 # ***********************************************************************
 # ---- Command line arguments ----
@@ -191,7 +191,7 @@ for(s.comb in combs){
     parts = data.frame(n = numeric(0), sg = numeric(0), lo = numeric(0), hi = numeric(0),
                        pan.beg = numeric(0), pan.end = numeric(0), locus = integer(0), donor = character(0))
   }
-  parts$id = paste0('c', i.chr, 'p', seq_len(nrow(parts)))
+  parts$id = sprintf('c%sp%d', i.chr, seq_len(nrow(parts)))  # empty for no parts, unlike paste0
   parts$locus.beg = loci$beg[parts$locus]
   parts$locus.end = loci$end[parts$locus]
 

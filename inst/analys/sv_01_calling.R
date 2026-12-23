@@ -14,6 +14,7 @@ suppressMessages({ library(Biostrings)
 # ---- Alignment types ----
 
 source(system.file("utils/chunk_hdf5.R", package = "pannagram")) 
+source(system.file("utils/interval_func.R", package = "pannagram")) # interval codec + hdf5 layer
 
 # ***********************************************************************
 args = commandArgs(trailingOnly=TRUE)
@@ -33,7 +34,8 @@ option_list = list(
   make_option("--max.len", type = "integer", default = 30000, help = ""),
   make_option("--giant.len", type = "integer", default = 0, help = "Upper bound for giant SVs (>= max.len); 0 - do not save"),
   make_option("--cores",             type = "integer",   default = 1,            help = "number of cores to use for parallel processing"),
-  make_option("--path.log",         type = "character", default = NULL, help = "Path for log files")
+  make_option("--path.log",         type = "character", default = NULL, help = "Path for log files"),
+  make_option("--log.level", type = "character", default = NULL, help = "Level of log to be shown on the screen")
 );
 
 opt_parser = OptionParser(option_list=option_list);
@@ -68,7 +70,7 @@ if(is.null(acc.anal) || acc.anal == 'NULL') acc.anal = NULL
 if(!is.null(acc.anal)){
   if (!file.exists(acc.anal)) {
     acc.anal = NULL
-    pokazAttention('File', acc.anal, 'does NOT exists, so no accession filtration is applied.')
+    pokazAttention('File', acc.anal, 'does NOT exists, so no accession filtration is applied.', file=file.log.main)
   } else {
     tmp = read.table(acc.anal, stringsAsFactors = F, colClasses = 'character', quote = "", comment.char = "")
     acc.anal = tmp[,1]
@@ -96,7 +98,7 @@ if(!dir.exists(path.gff)) stop(paste0('No GFF directory found!', path.features.m
 # ---- Variables ----
 
 num.cores <- opt$cores 
-pokaz('Number of cores', num.cores)
+pokaz('Number of cores', num.cores, file=file.log.main, echo=echo.main)
 
 
 cutoff <- opt$cutoff
@@ -150,7 +152,7 @@ for(s.comb in s.combinations){
   comb.id = paste0(s.comb, ref.suff, seq.suff)
   if(comb.id %in% done.set){
 
-    pokaz('Reading beg-end', s.comb)
+    pokaz('Reading beg-end', s.comb, file=file.log.main, echo=echo.loop)
     sv.pos = readRDS(file.sv.pos.rds)
     sv.beg = readRDS(file.sv.beg.rds)
     sv.end = readRDS(file.sv.end.rds)
@@ -168,11 +170,11 @@ for(s.comb in s.combinations){
   if(q.chr != r.chr) {
     pokazAttention('Alignment of query chromosome', q.chr, 
                    'to the reference chromosome', r.chr, 'will be skipped.',
-                   'For SV calling, only matching chromosome IDs are allowed.')
+                   'For SV calling, only matching chromosome IDs are allowed.', file=file.log.main)
     next
   }
   
-  pokaz('Run for combination', s.comb, "...")
+  pokaz('Run for combination', s.comb, "...", file=file.log.main, echo=echo.loop)
   
   # Get file for the combination
   file.comb = paste0(path.features.msa, aln.pref, s.comb, ref.suff,'.h5')
@@ -187,13 +189,13 @@ for(s.comb in s.combinations){
   if(!is.null(acc.anal)){
     accessions = intersect(accessions, acc.anal)
     if(length(setdiff(acc.anal, accessions)) > 0) {
-      pokazAttention('Not all the accessions of interest are in the Alignment.') 
+      pokazAttention('Not all the accessions of interest are in the Alignment.', file=file.log.main) 
     }
   }
   
   n.acc = length(accessions)
   
-  pokaz('Combine SV info from accessions...')
+  pokaz('Combine SV info from accessions...', file=file.log.main, echo=echo.loop)
   
   # sv.cover = 0
   # for(acc in accessions){
@@ -207,6 +209,7 @@ for(s.comb in s.combinations){
 
     myCluster <- parallel::makeCluster(num.cores, type = "PSOCK")
     doParallel::registerDoParallel(myCluster)
+    parallel::clusterEvalQ(myCluster, source(system.file("utils/interval_func.R", package = "pannagram")))
 
     # Assign a stable worker id (1..N) to each worker -> bounded, reused file names
     parallel::clusterApply(myCluster, seq_len(num.cores),
@@ -229,43 +232,43 @@ for(s.comb in s.combinations){
       # One log file per worker (bounded number of files); also the checkpoint ledger
       file.log.loop = initLoopLog(path.log)
 
-      v <- h5read(file.comb, paste0(gr.accs.e, acc))
-      v[is.na(v)] <- 0
+      ivl <- h5IvlRead(file.comb, acc)
+      len.pan <- h5AccLen(file.comb, acc)
       
-      pokaz('Find gaps...')
+      pokaz('Find gaps...', file=file.log.main, echo=echo.loop)
       
-      sv.acc <- findOnes(v == 0)
+      # Gaps: the complement of intervals
+      sv.acc <- rangesComplement(ivl$pan.beg, ivlPanEnd(ivl), 1, len.pan)
       # No gaps, or the accession is not aligned on the chromosome at all
-      if ((nrow(sv.acc) == 0) || all(v == 0)) {
-        out <- 0
+      if ((nrow(sv.acc) == 0) || (nrow(ivl) == 0)) {
+        out <- sv.acc[0,]
         rhdf5::H5close()
         
         saveRDS(out, file.loop.save)
         markDone(item.id, file=file.log.loop, echo=F)
         return(NULL)
       }
+      out <- sv.acc
       
       if (sv.acc$beg[1] == 1) sv.acc <- sv.acc[-1, , drop = FALSE]
-      if ((nrow(sv.acc) > 0) && (sv.acc$end[nrow(sv.acc)] == length(v))) sv.acc <- sv.acc[-nrow(sv.acc), , drop = FALSE]
+      if ((nrow(sv.acc) > 0) && (sv.acc$end[nrow(sv.acc)] == len.pan)) sv.acc <- sv.acc[-nrow(sv.acc), , drop = FALSE]
       
-      v.r <- rank(abs(v)) * sign(v)
+      pokaz('Exclude gaps around inversions...', file=file.log.main, echo=echo.loop)
       
-      pokaz('Exclude gaps around inversions...')
-      
-      idx.bad <- which((v.r[sv.acc$end + 1] - v.r[sv.acc$beg - 1]) != 1)
-      if (length(idx.bad) > 0) {
-        b <- sv.acc$beg[idx.bad]
-        e <- sv.acc$end[idx.bad]
+      # Signed ranks of flanking values, as rank(abs(v)) * sign(v) over the whole
+      # vector: zeros are ranked first, so n.zero is added to every non-zero rank
+      if (nrow(sv.acc) > 0) {
+        n.zero <- len.pan - sum(ivl$len)
+        v.prev <- ivlAccAt(ivl, sv.acc$beg - 1)
+        v.next <- ivlAccAt(ivl, sv.acc$end + 1)
+        r.prev <- (n.zero + ivlRank(ivl, v.prev)) * sign(v.prev)
+        r.next <- (n.zero + ivlRank(ivl, v.next)) * sign(v.next)
         
-        # Difference array trick: mark interval coverage in O(L + k)
-        d <- integer(length(v) + 1L)
-        d[b] <- d[b] + 1L
-        d[e + 1L] <- d[e + 1L] - 1L
-        
-        v[cumsum(d[-(length(v) + 1L)]) > 0L] <- Inf
+        idx.bad <- which((r.next - r.prev) != 1)
+        if (length(idx.bad) > 0) {
+          out <- rangesCut(out, sv.acc[idx.bad,])
+        }
       }
-      
-      out <- as.integer(v == 0)
       
       # Close HDF5 handles inside worker
       rhdf5::H5close()
@@ -273,7 +276,7 @@ for(s.comb in s.combinations){
       saveRDS(out, file.loop.save)
       markDone(item.id, file=file.log.loop, echo=F)
 
-      suppressWarnings(rm(v, v.r, out, sv.acc, idx.bad, b, e, d))
+      suppressWarnings(rm(ivl, out, sv.acc, idx.bad, v.prev, v.next, r.prev, r.next))
       gc()
       
       return(NULL)
@@ -281,10 +284,9 @@ for(s.comb in s.combinations){
     
     parallel::stopCluster(myCluster)
     
-    # Combine sv.cover after the parallel
-    sv.cover <- 0
+    # Combine sv.cover after the parallel: ranges with a gap in at least one accession
+    sv.cover <- data.frame(beg = numeric(0), end = numeric(0))
     for (acc in accessions) {
-      # pokaz('Acc', acc)
       file.loop.save = paste0(path.log, acc, '_', s.comb, ref.suff, seq.suff, '.rds')
       
       if (!file.exists(file.loop.save)){
@@ -292,7 +294,7 @@ for(s.comb in s.combinations){
       }
       
       x <- readRDS(file.loop.save)
-      sv.cover <- sv.cover + x
+      sv.cover <- rangesMerge(c(sv.cover$beg, x$beg), c(sv.cover$end, x$end))
     }
     
     saveRDS(sv.cover, file.sv.cover)
@@ -301,18 +303,18 @@ for(s.comb in s.combinations){
   
   
   # SV groups
-  pokaz('Create SV groups...')
+  pokaz('Create SV groups...', file=file.log.main, echo=echo.loop)
   
-  sv.pos = findOnes((sv.cover != 0)*1)
+  sv.pos = sv.cover
   if(nrow(sv.pos) == 0){
-    pokazAttention('SVs were not generaed, and IT IS OK!')
+    pokazAttention('SVs were not generaed, and IT IS OK!', file=file.log.main, echo=echo.loop)
     next
   } 
   sv.pos$len = abs(sv.pos$beg - sv.pos$end) + 1 # do not change
   sv.pos$beg = sv.pos$beg - 1
   sv.pos$end = sv.pos$end + 1
   # An SV at the alignment edge has no flank there: beg = 0 or end = len.pan + 1
-  len.pan = length(sv.cover)
+  len.pan = h5AccLen(file.comb, accessions[1])
   
   n.sv = nrow(sv.pos)
   n.acc = length(accessions)
@@ -329,18 +331,18 @@ for(s.comb in s.combinations){
   # pokaz('Parallel starts')
   myCluster <- parallel::makeCluster(num.cores, type = "PSOCK")
   doParallel::registerDoParallel(myCluster)
+  parallel::clusterEvalQ(myCluster, source(system.file("utils/interval_func.R", package = "pannagram")))
   
   res <- foreach(acc = accessions, 
                  .packages = "rhdf5"
                  ) %dopar% {
     
-    v <- h5read(file.comb, paste0(gr.accs.e, acc))
-    v[is.na(v)] <- 0
+    ivl <- h5IvlRead(file.comb, acc)
     
     list(
       acc = acc,
-      beg = v[pmax(sv.pos$beg, 1)],
-      end = v[pmin(sv.pos$end, len.pan)]
+      beg = ivlAccAt(ivl, pmax(sv.pos$beg, 1)),
+      end = ivlAccAt(ivl, pmin(sv.pos$end, len.pan))
     )
   }
   parallel::stopCluster(myCluster)
@@ -367,7 +369,7 @@ for(s.comb in s.combinations){
   # save(list = ls(), file = "tmp_workspace_sv.RData")
   
   # Check ranks
-  pokaz('Check ranks...')
+  pokaz('Check ranks...', file=file.log.main, echo=echo.loop)
   
   for(acc in accessions){
     acc.r = c(sv.beg[,acc] + 0.1, sv.end[,acc] - 0.1)
@@ -422,12 +424,12 @@ for(s.comb in s.combinations){
   sv.len.acc = sv.len.acc[idx,, drop = F]
   
   if(nrow(sv.pos) == 0){
-    pokazAttention('SVs were not generaed, and IT IS OK!')
+    pokazAttention('SVs were not generaed, and IT IS OK!', file=file.log.main, echo=echo.loop)
     next
   }
   
   # Calculate frequencies
-  pokaz('Calculate frequencies..')
+  pokaz('Calculate frequencies..', file=file.log.main, echo=echo.loop)
   sv.pos$freq.min = 0
   sv.pos$freq.max = 0
   for(i.col in 1:n.acc){
@@ -442,7 +444,7 @@ for(s.comb in s.combinations){
   # save(list = ls(), file = "tmp_workspace_sv.RData")
   
   # Clean up
-  pokaz('Additional Clean up..')
+  pokaz('Additional Clean up..', file=file.log.main, echo=echo.loop)
   idx = !((sv.pos$freq.min == 0) & (sv.pos$freq.sum == n.acc))
   sv.pos = sv.pos[idx,, drop = F]
   sv.beg = sv.beg[idx,, drop = F]
@@ -493,7 +495,7 @@ for(s.comb in s.combinations){
 }
 
 if(length(sv.pos.list) == 0){
-  pokazAttention('No SVs were found in any combination, SV files will not be generated.')
+  pokazAttention('No SVs were found in any combination, SV files will not be generated.', file=file.log.main)
   quit(save = "no")
 }
 
@@ -507,17 +509,17 @@ accessions = setdiff(colnames(sv.beg.all), c('gr', 'chr'))
 sv.pos.all$name = paste0(sv.pos.all$gr, '|', sv.pos.all$len)
 rownames(sv.pos.all) = sv.pos.all$name
 
-pokaz('Save pos-file...')
+pokaz('Save pos-file...', file=file.log.main, echo=echo.main)
 file.sv.pos = paste0(path.sv, 'sv_pangen_pos', ref.suff,'.rds')
 saveRDS(sv.pos.all, file.sv.pos)
 
 if(flag.stat.only){
-  pokaz('Stat was generated')
+  pokaz('Stat was generated', file=file.log.main, echo=echo.main)
   quit(save="no")
 } 
 
 ## ---- Stop for Stat ----
-pokaz('Save beg-end files...')
+pokaz('Save beg-end files...', file=file.log.main, echo=echo.main)
 file.sv.pos.beg = paste0(path.sv, 'sv_pangen_beg', ref.suff,'.rds')
 file.sv.pos.end = paste0(path.sv, 'sv_pangen_end', ref.suff,'.rds')
 saveRDS(sv.beg.all, file.sv.pos.beg)
@@ -525,7 +527,7 @@ saveRDS(sv.end.all, file.sv.pos.end)
 
 
 # ---- FASTA of seSVs ----
-pokaz('Generate Fasta...')
+pokaz('Generate Fasta...', file=file.log.main, echo=echo.main)
 
 file.sv.small =  paste0(path.sv, 'seq_sv_short', ref.suff,'.fasta')
 file.sv.big =  paste0(path.sv, 'seq_sv_large', ref.suff,'.fasta')
@@ -538,7 +540,7 @@ seqs.giant = c()
 len.pan.all = c()
 for(s.comb in s.combinations){
   i.chr = comb2ref(s.comb)
-  pokaz('Chromosome', i.chr)
+  pokaz('Chromosome', i.chr, file=file.log.main, echo=echo.loop)
   
   file.chr = paste0(path.seq, 'seq_cons_', s.comb, ref.suff, seq.suff ,'.fasta')
   if(!file.exists(file.chr)) stop(paste0('File with the consensus sequence does not exist:', file.chr))
@@ -577,13 +579,13 @@ for(s.comb in s.combinations){
       if(sum(s.tmp == 'N') > (0.5 * length(s.tmp))) next
       seqs.giant[sv.pos.all$name[irow]] = nt2seq(s.tmp)
     }
-    pokaz('Number of giant sequences', length(seqs.giant))
+    pokaz('Number of giant sequences', length(seqs.giant), file=file.log.main, echo=echo.loop)
   }
-  pokaz('Number of large sequences', length(seqs.big))
-  pokaz('Number of short sequences', length(seqs.small))
+  pokaz('Number of large sequences', length(seqs.big), file=file.log.main, echo=echo.loop)
+  pokaz('Number of short sequences', length(seqs.small), file=file.log.main, echo=echo.loop)
 }
 
-pokaz('Save Fasta...')
+pokaz('Save Fasta...', file=file.log.main, echo=echo.main)
 writeFasta(seqs.small, file.sv.small)
 writeFasta(seqs.big, file.sv.big)
 if(giant.len > 0) writeFasta(seqs.giant, file.sv.giant)
@@ -594,7 +596,7 @@ if(ref.suff != ''){
 }
 
 # ---- GFF files ----
-pokaz('Gff file for pangenome...')
+pokaz('Gff file for pangenome...', file=file.log.main, echo=echo.main)
 
 sv.version = 6
 file.sv.gff = paste(path.gff, 'svs_pangen_v',sprintf("%02d", sv.version),'.gff', sep = '')
@@ -606,7 +608,7 @@ rownames(sv.pos.all) = sv.pos.all$gr
 # stop('Enough')
 
 ## ---- Single-event ----
-pokaz('Single-event...')
+pokaz('Single-event...', file=file.log.main, echo=echo.main)
 
 sv.se = sv.pos.all[sv.pos.all$single == 1,, drop=F]
 sv.se.type = rep('indel', nrow(sv.se))
@@ -641,7 +643,7 @@ if(nrow(sv.se) > 0){
 }
 
 ## ---- Multiple-event ----
-pokaz('Multiple-event...')
+pokaz('Multiple-event...', file=file.log.main, echo=echo.main)
 
 sv.me = sv.pos.all[sv.pos.all$single != 1,, drop=F]
 
@@ -668,11 +670,11 @@ writeGFF(sv.gff[,1:9], file.sv.gff)
 options(scipen = 0)
 
 # ---- GFF In accessions ----
-pokaz('Gff files for accessions...')
+pokaz('Gff files for accessions...', file=file.log.main, echo=echo.main)
 
 for(i.acc in seq_along(accessions)){
   acc = accessions[i.acc]
-  pokaz('Generate GFF for accession', acc)
+  pokaz('Generate GFF for accession', acc, file=file.log.main, echo=echo.loop)
   
   df = sv.gff
   df$V1 = paste0(acc, '_Chr', sv.pos.all$chr)
@@ -695,7 +697,7 @@ for(i.acc in seq_along(accessions)){
   
   if(sum(df$V5 < df$V4) > 0){
     # save(list = ls(), file = 'tmx_workspace_sv_acc.RData')
-    pokazAttention("sum(df$V5 < df$V4) = ", sum(df$V5 < df$V4))
+    pokazAttention("sum(df$V5 < df$V4) = ", sum(df$V5 < df$V4), file=file.log.main)
     stop()
   }
   

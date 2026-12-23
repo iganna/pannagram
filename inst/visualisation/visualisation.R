@@ -363,14 +363,16 @@ pangrowth <- function(path.project, acc, i.chr, aln.type='pan', ref.acc='', size
   c.black = '#27374D'
   c.grey = '#EBEBEB'
   
-  # Read the correspondence for one accession
-  v.acc = rhdf5::h5read(file.msa, paste0(gr.accs.e, acc))
-  pan.len = length(v.acc)
+  # Read the correspondence for one accession. The plot subsamples every
+  # idx.step-th position, so only those positions are looked up in the interval
+  # table -- the alignment is never expanded.
+  ivl.acc = h5IvlRead(file.msa, acc)
+  pan.len = h5AccLen(file.msa, acc)
   if(pan.len == 0){
     stop(paste('Pangenome alignment for accession', acc, 'is empty in', file.msa))
   }
   idx = seq(1, pan.len, idx.step)
-  v.acc = data.frame(pan = idx, acc = v.acc[idx])
+  v.acc = data.frame(pan = idx, acc = ivlAccAt(ivl.acc, idx))
   v.acc = v.acc[v.acc$acc != 0,]
   if(nrow(v.acc) == 0){
     stop(paste('Accession', acc, 'has no positions aligned to the pangenome in', file.msa))
@@ -395,5 +397,3 @@ pangrowth <- function(path.project, acc, i.chr, aln.type='pan', ref.acc='', size
   return(p)
   
 }
-
-

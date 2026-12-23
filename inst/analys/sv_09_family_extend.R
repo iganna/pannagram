@@ -58,11 +58,18 @@ option_list = list(
   make_option("--min.out",       type = "integer",   default = 20,   help = "Minimum flank outside of the element, otherwise the end is open"),
   make_option("--mafft.args",    type = "character", default = "--op 5 --ep 0.2 --quiet", help = "Arguments of MAFFT"),
   make_option("--mafft.el.args", type = "character", default = "--auto --quiet", help = "Arguments of MAFFT for the elements between TSD"),
-  make_option("--force",         type = "logical",   default = F,    help = "Do not use the stored results")
+  make_option("--force",         type = "logical",   default = F,    help = "Do not use the stored results"),
+  make_option("--path.log", type = "character", default = NULL, help = "Path for log files"),
+  make_option("--log.level", type = "character", default = NULL, help = "Level of log to be shown on the screen")
 )
 
 opt_parser = OptionParser(option_list = option_list)
 opt = parse_args(opt_parser, args = args)
+
+# ***********************************************************************
+# ---- Logging ----
+
+source(system.file("utils/chunk_logging.R", package = "pannagram")) # a common code for all R logging
 
 # A copy is longer than the consensus not more than the coverage of the families allows
 if(is.na(opt$max.len)) opt$max.len = 100 / opt$coverage
@@ -92,7 +99,7 @@ file.cons = paste0(path.cons, 'sv_families_cons_', suff, '.fasta')
 # features of the previous version leaves the results of sv_08 in the sv dir
 if(!file.exists(file.cons)) file.cons = paste0(path.sv, 'sv_families_cons_', suff, '.fasta')
 if(!file.exists(file.cons)){
-  pokazAttention('No consensus sequences of the families:', file.cons)
+  pokazAttention('No consensus sequences of the families:', file.cons, file=file.log.main)
   quit(save = "no")
 }
 
@@ -107,7 +114,7 @@ if(opt$target == 'pan'){
   stop(paste0('Wrong target: ', opt$target, ', should be pan or genomes'))
 }
 if(length(files.seq) == 0) stop('No sequences to search in')
-pokaz('Number of files to search in:', length(files.seq), ', target:', opt$target)
+pokaz('Number of files to search in:', length(files.seq), ', target:', opt$target, file=file.log.main, echo=echo.main)
 
 # ***********************************************************************
 # ---- Copies ----
@@ -115,12 +122,15 @@ pokaz('Number of files to search in:', length(files.seq), ', target:', opt$targe
 cons.old = readFasta(file.cons)
 fam.ids = sub('^fam_', '', sub('\\|.*', '', names(cons.old)))
 names(cons.old) = fam.ids
-pokaz('Number of consensus sequences:', length(cons.old))
+pokaz('Number of consensus sequences:', length(cons.old), file=file.log.main, echo=echo.main)
 
 file.query = paste0(path.ext, 'query.fasta')
 writeFasta(setNames(cons.old, paste0('fam_', fam.ids)), file.query)
 
 suff.sim = paste0(opt$sim.copy, '_', opt$cov.copy)
+# Messages of simsearch go to the screen or to the log file
+s.out = if(echo.main || is.null(file.log.main)) '' else paste('>>', shQuote(file.log.main), '2>&1')
+
 copies = NULL
 for(f in files.seq){
   pref = sub('\\..*', '', basename(f))
@@ -129,7 +139,7 @@ for(f in files.seq){
   # and removes the results of another query
   status = system(paste('simsearch -in_seq', shQuote(file.query), '-on_genome', shQuote(f),
                         '-out', shQuote(path.sim), '-sim', opt$sim.copy, '-cov', opt$cov.copy,
-                        '-cores', opt$cores))
+                        '-cores', opt$cores, s.out))
   if(status != 0) stop(paste0('simsearch has failed on ', f))
   if(!file.exists(file.tab)) next   # no copies in this file
   x = read.table(file.tab, sep = '\t', header = T, stringsAsFactors = F)
@@ -143,7 +153,7 @@ if(is.null(copies)) copies = data.frame(sequence = character(0), beg.genome = nu
                                         coverage = numeric(0), len.seq = numeric(0), file = character(0),
                                         pref = character(0), stringsAsFactors = F)
 copies$family = sub('^fam_', '', copies$sequence)
-pokaz('Number of copies:', nrow(copies))
+pokaz('Number of copies:', nrow(copies), file=file.log.main, echo=echo.main)
 
 # A copy should not be much longer than the consensus: otherwise a short family takes
 # the copies of a longer element, which contains it, and its consensus grows to that element
@@ -163,9 +173,11 @@ file.sv.pos = paste0(path.sv, 'sv_pangen_pos.rds')
 if(nrow(copies) == 0){
   # nothing to pin
 } else if(opt$target != 'pan'){
-  pokaz('Places of the SVs are not pinned: the SVs are in the coordinates of the pangenome, target:', opt$target)
+  pokaz('Places of the SVs are not pinned: the SVs are in the coordinates of the pangenome, target:', opt$target,
+        file=file.log.main, echo=echo.main)
 } else if(!file.exists(file.fam) || !file.exists(file.sv.pos)){
-  pokazAttention('Places of the SVs are not pinned, no file:', ifelse(file.exists(file.fam), file.sv.pos, file.fam))
+  pokazAttention('Places of the SVs are not pinned, no file:', ifelse(file.exists(file.fam), file.sv.pos, file.fam),
+                 file=file.log.main)
 } else {
   sv.fam = read.table(file.fam, sep = '\t', header = F, stringsAsFactors = F, col.names = c('sv', 'family'))
   sv.fam$family = as.character(sv.fam$family)
@@ -177,17 +189,17 @@ if(nrow(copies) == 0){
   sv.fam$chr = sub('_.*', '', sub('^SVgr_', '', sv.fam$sv))
   # copies: the chromosome of the file seq_cons_<chr>_<chr>
   chr.copy = sub('_.*', '', sub('^seq_cons_', '', copies$pref))
-  pokaz('Number of SVs in the families:', nrow(sv.fam))
+  pokaz('Number of SVs in the families:', nrow(sv.fam), file=file.log.main, echo=echo.main)
 
   pl = svCopiesPinSv(chr.copy, copies$beg.genome, copies$end.genome, copies$family,
                      sv.fam$chr, sv.fam$beg, sv.fam$end, sv.fam$family,
                      sv.ov = opt$sv.ov, nest.len = opt$sv.nest)
   pin = pl$pin
   keep.sv = pl$keep
-  pokaz('Copies pinned to the families by their SVs:', length(pin))
-  pokaz('Copies of other families at the places of the SVs, removed:', pl$n.other)
-  pokaz('Copies of the same families at the places of the SVs, removed:', pl$n.dup)
-  pokaz('Copies of other families with SVs nested into them, kept:', pl$n.nested)
+  pokaz('Copies pinned to the families by their SVs:', length(pin), file=file.log.main, echo=echo.main)
+  pokaz('Copies of other families at the places of the SVs, removed:', pl$n.other, file=file.log.main, echo=echo.main)
+  pokaz('Copies of the same families at the places of the SVs, removed:', pl$n.dup, file=file.log.main, echo=echo.main)
+  pokaz('Copies of other families with SVs nested into them, kept:', pl$n.nested, file=file.log.main, echo=echo.main)
 
   # Quality: SVs of a family found as copies of another family, i.e. the consensus of
   # the other family is chimeric, or the two families are one
@@ -203,11 +215,11 @@ if(nrow(copies) == 0){
   }
   write.table(cross, file.cross, sep = '\t', quote = F, row.names = F)
   pokaz('SVs found as copies of other families:', length(unique(h$sv)), 'in', length(unique(h$fam.sv)), 'families,',
-        nrow(cross), 'pairs of families:', file.cross)
+        nrow(cross), 'pairs of families:', file.cross, file=file.log.main, echo=echo.main)
   if(nrow(cross) > 0){
-    pokaz('Top pairs: (family of the SV, family of the copy) number of SVs')
+    pokaz('Top pairs: (family of the SV, family of the copy) number of SVs', file=file.log.main, echo=echo.main)
     x = head(cross, 10)
-    pokaz(paste0('(', x$fam.sv, ', ', x$fam.copy, ') ', x$n.sv, collapse = '; '))
+    pokaz(paste0('(', x$fam.sv, ', ', x$fam.copy, ') ', x$n.sv, collapse = '; '), file=file.log.main, echo=echo.main)
   }
 }
 
@@ -219,7 +231,8 @@ if(nrow(copies) > 0){
   keep = unlist(lapply(split(i.rest, loc[i.rest]), function(i){
     i[svCopiesOverlap(loc[i], copies$beg.genome[i], copies$end.genome[i])]
   }))
-  pokaz('Copies at the places of longer copies, removed:', length(i.rest) - length(keep))
+  pokaz('Copies at the places of longer copies, removed:', length(i.rest) - length(keep),
+        file=file.log.main, echo=echo.main)
   copies = copies[sort(c(pin, keep)),]
 }
 copies = copies[order(copies$family, -copies$coverage, -copies$similarity),]
@@ -232,11 +245,12 @@ if(nrow(copies) > 0){
   copies$name = paste0(copies$genome.chr, ':', copies$beg.genome, '-', copies$end.genome, ':', copies$strand)
   if(opt$target == 'genomes') copies$name = paste0(copies$pref, ':', copies$name)
 }
-pokaz('Number of candidate copies:', nrow(copies))
-if(nrow(copies) == 0) pokazAttention('No copies left after the filters, the families keep their consensus')
+pokaz('Number of candidate copies:', nrow(copies), file=file.log.main, echo=echo.main)
+if(nrow(copies) == 0) pokazAttention('No copies left after the filters, the families keep their consensus',
+                                     file=file.log.main)
 
 # ---- Copies with flanks ----
-pokaz('Cut the copies with the flanks of', opt$flank.max, 'bp...')
+pokaz('Cut the copies with the flanks of', opt$flank.max, 'bp...', file=file.log.main, echo=echo.main)
 seq.copy = character(nrow(copies))
 copies$len5 = rep(0, nrow(copies))
 copies$len3 = rep(0, nrow(copies))
@@ -502,7 +516,7 @@ oneFamily <- function(f.id){
 # ***********************************************************************
 # ---- All the families ----
 
-pokaz('Processing', length(fam.ids), 'families on', opt$cores, 'cores...')
+pokaz('Processing', length(fam.ids), 'families on', opt$cores, 'cores...', file=file.log.main, echo=echo.main)
 out = mclapply(fam.ids, oneFamily, mc.cores = opt$cores, mc.preschedule = F)
 
 tab = as.data.frame(rbindlist(lapply(out, function(x) x$res), fill = T))
@@ -546,18 +560,19 @@ writeFasta(setNames(cons, paste0('fam_', names(cons), '|', nchar(cons))), file.f
 if(nrow(tsd) > 0) write.table(tsd, file.tsd, sep = '\t', quote = F, row.names = F)
 write.table(tsd.fam, file.tsd.fam, sep = '\t', quote = F, row.names = F)
 
-pokaz('Table of families:', file.tab)
-pokaz('Consensus sequences:', file.fasta)
-pokaz('TSD of the families:', file.tsd.fam)
-if(nrow(tsd) > 0) pokaz('TSD of the copies:', file.tsd, '-', sum(tsd$found), 'copies in', length(unique(tsd$family)), 'families')
-pokaz('Refined families:', sum(tab$cons.src == 'ext'), 'of', nrow(tab))
+pokaz('Table of families:', file.tab, file=file.log.main, echo=echo.main)
+pokaz('Consensus sequences:', file.fasta, file=file.log.main, echo=echo.main)
+pokaz('TSD of the families:', file.tsd.fam, file=file.log.main, echo=echo.main)
+if(nrow(tsd) > 0) pokaz('TSD of the copies:', file.tsd, '-', sum(tsd$found), 'copies in', length(unique(tsd$family)), 'families',
+                        file=file.log.main, echo=echo.main)
+pokaz('Refined families:', sum(tab$cons.src == 'ext'), 'of', nrow(tab), file=file.log.main, echo=echo.main)
 
 if('quality' %in% colnames(tab)){
   cnt = table(tab$quality[tab$cons.src == 'ext'])
-  for(s in names(cnt)) pokaz('Quality', s, ':', cnt[[s]])
+  for(s in names(cnt)) pokaz('Quality', s, ':', cnt[[s]], file=file.log.main, echo=echo.main)
 }
 n.err = sum(tab$status != 'ok')
 if(n.err > 0){
-  pokazAttention('Families not refined:', n.err)
-  print(head(sort(table(sub('^error: ', '', tab$status[tab$status != 'ok'])), decreasing = T), 5))
+  pokazAttention('Families not refined:', n.err, file=file.log.main)
+  if(echo.main) print(head(sort(table(sub('^error: ', '', tab$status[tab$status != 'ok'])), decreasing = T), 5))
 }

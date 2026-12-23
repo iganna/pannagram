@@ -19,7 +19,7 @@ seq.suff = if(aln.type == aln.type.msa) '' else paste0('_', aln.type)
 if(ref.name != ""){
   ref.suff = paste0('_', ref.name)
   
-  pokaz('Reference:', ref.name)
+  pokaz('Reference:', ref.name, file=file.log.main, echo=echo.main)
   # Exact suffix: references R and R2 should not be mixed
   s.combinations <- s.combinations[endsWith(s.combinations, ref.suff)]
   s.combinations = substr(s.combinations, 1, nchar(s.combinations) - nchar(ref.suff))

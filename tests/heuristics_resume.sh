@@ -3,7 +3,7 @@
 # and comb_09 (step 16): migration of a MAFFT project, a bounded migration,
 # resume after an interruption, and that MAFFT is not called.
 set -eu
-launcher=${LAUNCHER:-$(dirname "$0")/../inst/pannagram_n.sh}
+launcher=${LAUNCHER:-$(dirname "$0")/../inst/pannagram.sh}
 INSTALLED_PATH=${INSTALLED_PATH:-$(Rscript -e 'cat(find.package("pannagram"))')}
 source "$INSTALLED_PATH/utils/utils_bash.sh"
 with_level() { :; }

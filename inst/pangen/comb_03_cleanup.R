@@ -39,6 +39,7 @@ source(system.file("utils/chunk_logging.R", package = "pannagram")) # a common c
 
 # ---- HDF5 ----
 source(system.file("utils/chunk_hdf5.R", package = "pannagram")) # a common code for variables in hdf5-files
+source(system.file("utils/interval_func.R", package = "pannagram")) # interval codec + hdf5 layer
 
 aln.type.in = paste0(aln.type.comb, '_')
 aln.type.out = paste0(aln.type.clean, '_')
@@ -110,14 +111,16 @@ loop.function <- function(s.comb,
   #   h5createGroup(file.comb.out, gr.blocks)
   #   h5createGroup(file.comb.out, gr.accs.e)
   # })
+  # No /blocks group any more: the block id lives in the `block` column of every
+  # interval table (utils/interval_func.R).
   if(!file.exists(file.comb.out)){
       h5createFile(file.comb.out)
-      h5createGroup(file.comb.out, gr.blocks)
       h5createGroup(file.comb.out, gr.accs.e)
   }
   
-  idx.trust = h5read(file.comb.in, v.idx.trust)
-  idx.trust = idx.trust != 0
+  # Trusted positions, as ranges
+  idx.trust = h5CntRead(file.comb.in, v.idx.trust)
+  r.trust = rangesMerge(idx.trust$beg, idx.trust$end)
   groups = h5ls(file.comb.in)
   accessions = groups$name[groups$group == gr.accs.b]
   accessions = intersect(accessions, accessions.specified)
@@ -129,90 +132,71 @@ loop.function <- function(s.comb,
   file.nonzero = paste0(path.inter.msa, 'nonzero_', s.comb, '.rds')
   mask.id = paste0(s.comb.id, '_mask')
   if(mask.id %in% done.set){
-    idx.nonzero = readRDS(file.nonzero)
+    r.nonzero = readRDS(file.nonzero)
   } else {
-    idx.nonzero = 0
+    r.nonzero = data.frame(beg = numeric(0), end = numeric(0))
     for(acc in accessions){
     
       pokaz('Accession cleanup', acc, file=file.log.loop, echo=echo.loop)
     
-      s.acc = paste0(gr.accs.e, acc)
-      v = h5read(file.comb.in, s.acc)
-      v = v[idx.trust]
-    
-      v.init = v
-
       clean.id = paste0(s.comb.id, '_clean_', acc)
       if(!(clean.id %in% done.set)){
-        # Define blocks
+      
+        ivl = h5IvlRead(file.comb.in, acc)
+        ivl.init = ivlCompress(ivl, r.trust)
+      
+        # Remove short blocks; twice, because neighbours can merge after the first round
         for(i in 1:2){
-          v = v.init
+          if(nrow(ivl.init) == 0) break
         
-          v.idx = 1:length(v)
+          # Blocks: number of positions and the span in the pangenome
+          b.len = tapply(ivl.init$len, ivl.init$block, sum)
+          b.beg = tapply(ivl.init$pan.beg, ivl.init$block, min)
+          b.end = tapply(ivlPanEnd(ivl.init), ivl.init$block, max)
         
-          v.idx = v.idx[v != 0]
-          v = v[v != 0]
-          v.r = rank(abs(v))
-          v.r[v < 0] = v.r[v < 0] * (-1)
-          v.b = findRuns(v.r)
+          idx.remove = b.len <= min.block.len
+          if(sum(idx.remove) == 0) break
         
-          v.b$v.beg = v[v.b$beg]
-          v.b$v.end = v[v.b$end]
-        
-          v.b$i.beg = v.idx[v.b$beg]
-          v.b$i.end = v.idx[v.b$end]
-        
-          v.b.remove = v.b[v.b$len <= min.block.len,]
-          if(nrow(v.b.remove) == 0) break
-          idx.rm = sequence(v.b.remove$i.end - v.b.remove$i.beg + 1L,
-                            from = v.b.remove$i.beg)
-          v.init[idx.rm] = 0
+          ivl.init = ivlCut(ivl.init, data.frame(beg = b.beg[idx.remove], end = b.end[idx.remove]))
         }
       
-        suppressMessages({
-          try(h5delete(file.comb.out, s.acc), silent = TRUE)
-          h5write(v.init, file.comb.out, s.acc)
-        })
+        h5IvlWrite(file.comb.out, acc, ivl.init, rangesLen(r.trust))
 
         markDone(clean.id, file=file.log.loop, echo=echo.loop)
       } else {
-        # Cleaning was done in a prior run: read the CLEANED vector back from the
-        # output (already trust-subset + cleaned) so idx.nonzero -- the survive-mask
-        # for the whole combination -- is built from cleaned, not raw, data on resume.
-        v.init = h5read(file.comb.out, s.acc)
+        # Cleaning was done in a prior run: read the CLEANED table back from the
+        # output, so the survive-mask for the whole combination is built from
+        # cleaned, not raw, data on resume.
+        ivl.init = h5IvlRead(file.comb.out, acc)
       }
 
-      idx.nonzero = idx.nonzero + (abs(v.init) > 0) * 1
+      r.nonzero = rangesMerge(c(r.nonzero$beg, ivl.init$pan.beg), 
+                              c(r.nonzero$end, ivlPanEnd(ivl.init)))
     }
-    idx.nonzero = idx.nonzero > 0
-    saveRDS(idx.nonzero, file.nonzero)
+    saveRDS(r.nonzero, file.nonzero)
     markDone(mask.id, file=file.log.loop, echo=echo.loop)
   }
   
   # ---- Remove zeros ----
   pokaz('Remove zeros..', file=file.log.loop, echo=echo.loop)
-  # pokaz(length(idx.nonzero), sum(idx.nonzero))
-  
   
   for(acc in accessions){
     pokaz('Accession', acc, file=file.log.loop, echo=echo.loop)
     
     zero.id = paste0(s.comb.id, '_zero_', acc)
     if(!(zero.id %in% done.set)) {
-      s.acc = paste0(gr.accs.e, acc)
-      v = h5read(file.comb.out, s.acc)
-
-      v = v[idx.nonzero]
+      ivl = h5IvlRead(file.comb.out, acc)
+      ivl = ivlCompress(ivl, r.nonzero)
 
       # Rewrite (idempotent)
-      suppressMessages({
-        try(h5delete(file.comb.out, s.acc), silent = TRUE)
-        h5write(v, file.comb.out, s.acc)
-      })
+      h5IvlWrite(file.comb.out, acc, ivl, rangesLen(r.nonzero))
       markDone(zero.id, file=file.log.loop, echo=echo.loop)
     }
   }
   
+  # Canonical pangenome length of the output file
+  h5PanLenSet(file.comb.out, rangesLen(r.nonzero))
+
   # ---- Breaks ----
   pokaz('Find breaks..', file=file.log.loop, echo=echo.loop)
   # NOTE: kept as an iterative rbind on purpose. do.call(rbind,list) is faster but
@@ -222,63 +206,9 @@ loop.function <- function(s.comb,
   for(acc in accessions){
     pokaz('Accession', acc, file=file.log.loop, echo=echo.loop)
     
-    s.acc = paste0(gr.accs.e, acc)
-    v = h5read(file.comb.out, s.acc)
-    v.idx = 1:length(v)
-    v.idx = v.idx[v != 0]
-    v = v[v != 0]
+    ivl.acc = h5IvlRead(file.comb.out, acc)
+    df = ivlBreaks(ivl.acc)
     
-    break.id = paste0(s.comb.id, '_break_', acc)
-    if(!(break.id %in% done.set)){
-      # Define blocks
-      
-      v.r = rank(abs(v))
-      v.r[v < 0] = v.r[v < 0] * (-1)
-      v.b = findRuns(v.r)
-      
-      v.b$v.beg = v[v.b$beg]
-      v.b$v.end = v[v.b$end]
-      
-      v.b$i.beg = v.idx[v.b$beg]
-      v.b$i.end = v.idx[v.b$end]
-      
-      v.b = v.b[order(abs(v.b$v.beg)),]
-      
-      if(length(v) == 0){
-        # Fully-absent accession: no blocks. Placeholder so gr.blocks exists for
-        # comb_04 (it is never indexed for an absent accession).
-        blocks.acc = 0L
-      } else {
-        blocks.acc = rep(0, max(abs(v)))
-        # abs(v.beg) may exceed abs(v.end) on minus-strand runs; the original loop
-        # used beg:end (descending) which covers the same index set -> use lo/hi.
-        b.lo = pmin(abs(v.b$v.beg), abs(v.b$v.end))
-        b.hi = pmax(abs(v.b$v.beg), abs(v.b$v.end))
-        b.lens = b.hi - b.lo + 1L
-        idx.fill = sequence(b.lens, from = b.lo)
-        blocks.acc[idx.fill] = rep(seq_len(nrow(v.b)), b.lens)
-      }
-      
-      suppressMessages({
-        s.acc = paste0(gr.blocks, acc)
-        try(h5delete(file.comb.out, s.acc), silent = TRUE)
-        h5write(blocks.acc, file.comb.out, s.acc)
-      })
-      markDone(break.id, file=file.log.loop, echo=echo.loop)
-    } else {
-      s.acc = paste0(gr.blocks, acc)
-      blocks.acc = h5read(file.comb.out, s.acc)
-    }
-    # Find breaks
-    i.br.acc = which(abs(diff(v)) != 1)
-    if(length(i.br.acc) == 0) next
-    
-    df = data.frame(val.beg = v[i.br.acc],
-                    val.end = v[i.br.acc+1],
-                    idx.beg = v.idx[i.br.acc],
-                    idx.end = v.idx[i.br.acc+1])
-    
-    df = df[blocks.acc[abs(df$val.beg)] == blocks.acc[abs(df$val.end)],]
     # All jumps are between blocks: this accession contributes no breaks
     if(nrow(df) == 0) next
     
@@ -320,6 +250,7 @@ if(num.cores == 1){
   # Set the number of cores for parallel processing
   myCluster <- makeCluster(num.cores, type = "PSOCK")
   registerDoParallel(myCluster)
+  parallel::clusterEvalQ(myCluster, source(system.file("utils/interval_func.R", package = "pannagram")))
 
   # Assign a stable worker id (1..N) to each worker -> bounded, reused file names
   parallel::clusterApply(myCluster, seq_len(num.cores),

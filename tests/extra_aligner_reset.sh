@@ -2,7 +2,7 @@
 # A change of -extra_aligner resets the extra stages from comb_12_extra1;
 # pan and comb_11_extra1 stay, a rerun with the same value resets nothing.
 set -eu
-launcher=${LAUNCHER:-$(dirname "$0")/../inst/pannagram_n.sh}
+launcher=${LAUNCHER:-$(dirname "$0")/../inst/pannagram.sh}
 INSTALLED_PATH=${INSTALLED_PATH:-$(Rscript -e 'cat(find.package("pannagram"))')}
 source "$INSTALLED_PATH/utils/utils_bash.sh"
 with_level() { :; }
@@ -19,7 +19,8 @@ sed -n '/^file_params="\${path_log}command.log"/,/^# Check start and end/p' "$la
 test -s "$root/check"
 mode_pangen=msa name_mode_ref=ref name_mode_pre=pre name_mode_msa=msa
 path_in=$root part_len=1000 purge_reps=T p_ident=85 p_ident_gap=85
-nchr=1 one_step=F
+nchr=1 one_step=F PANNAGRAM_ALIGNER= w_size=15 w_size_gap=15
+acc_set=(g1 g2 g3) refs_all=(g1 g2)
 
 run() (
     extra_aligner=$1 step_start=0 step_end=100 clean=F

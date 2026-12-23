@@ -10,6 +10,7 @@ suppressMessages({
 source(system.file("utils/utils.R", package = "pannagram"))
 source(system.file("analys/analys_func.R", package = "pannagram"))
 source(system.file("utils/chunk_hdf5.R", package = "pannagram")) 
+source(system.file("utils/interval_func.R", package = "pannagram")) # interval codec + hdf5 layer
 
 args = commandArgs(trailingOnly=TRUE)
 
@@ -20,7 +21,9 @@ option_list = list(
   make_option("--cores",             type = "integer", default = 1,       help = "number of cores to use for parallel processing"),
   make_option("--aln.type",          type="character", default="default", help="type of alignment ('msa_', 'comb_', 'v_', etc)"),
   make_option("--ref",               type="character", default=NULL,      help="prefix of the reference file"),
-  make_option("--acc",               type="character", default='',      help="For which accession to generate the VCF file")
+  make_option("--acc",               type="character", default='',      help="For which accession to generate the VCF file"),
+  make_option("--path.log", type = "character", default = NULL, help = "Path for log files"),
+  make_option("--log.level", type = "character", default = NULL, help = "Level of log to be shown on the screen")
 )
 
 opt_parser = OptionParser(option_list=option_list)
@@ -80,7 +83,7 @@ for (s.comb in s.combinations) {
   ))
   gc()
   
-  pokaz("Combination", s.comb)
+  pokaz("Combination", s.comb, file=file.log.main, echo=echo.loop)
   
   # Get Consensus
   i.chr = comb2ref(s.comb)
@@ -105,11 +108,11 @@ for (s.comb in s.combinations) {
   # -----------------------------
   # ROUND 1: parallel by acc
   # -----------------------------
-  pokaz("Round 1: get positions of differences..")
+  pokaz("Round 1: get positions of differences..", file=file.log.main, echo=echo.loop)
   
   if (num.cores == 1) {
     pos.diff.list <- lapply(accessions, function(acc) {
-      pokaz("Difference in accession", acc)
+      pokaz("Difference in accession", acc, file=file.log.main, echo=echo.loop)
       v = h5read(file.seq, paste0(gr.accs.e, acc))
       pos = which((v != s.pangen) & (v != "-"))
       rm(v)
@@ -125,7 +128,7 @@ for (s.comb in s.combinations) {
       .packages = c("rhdf5", "crayon", "pannagram"),
       .errorhandling = "stop"
     ) %dopar% {
-      pokaz("Difference in accession", acc)
+      pokaz("Difference in accession", acc, file=file.log.main, echo=echo.loop)
       v = h5read(file.seq, paste0(gr.accs.e, acc))
       pos = which((v != s.pangen) & (v != "-"))
       rm(v)
@@ -144,17 +147,17 @@ for (s.comb in s.combinations) {
   
   # No SNPs: the VCF-files are still rewritten (header only)
   if (length(pos) == 0) {
-    pokaz("No SNPs were found..")
+    pokaz("No SNPs were found..", file=file.log.main, echo=echo.loop)
   }
   
-  pokaz("Round 2: get diffs in common positions..")
+  pokaz("Round 2: get diffs in common positions..", file=file.log.main, echo=echo.loop)
   
   # -----------------------------
   # ROUND 2: parallel by acc
   # -----------------------------
   if (num.cores == 1) {
     res.list <- lapply(accessions, function(acc) {
-      pokaz("Sequence of accession", acc)
+      pokaz("Sequence of accession", acc, file=file.log.main, echo=echo.loop)
       
       v = h5read(file.seq, paste0(gr.accs.e, acc))
       
@@ -174,7 +177,7 @@ for (s.comb in s.combinations) {
       .packages = c("rhdf5", "crayon", "pannagram"),
       .errorhandling = "stop"
     ) %dopar% {
-      pokaz("Sequence of accession", acc)
+      pokaz("Sequence of accession", acc, file=file.log.main, echo=echo.loop)
       
       v = h5read(file.seq, paste0(gr.accs.e, acc))
       
@@ -192,7 +195,7 @@ for (s.comb in s.combinations) {
   }
   
   # Build matrices
-  pokaz("Build matrices...")
+  pokaz("Build matrices...", file=file.log.main, echo=echo.loop)
   acc.names = vapply(res.list, `[[`, character(1), "acc")
   snp.ref = s.pangen[pos]
   snp.val = do.call(cbind, lapply(res.list, `[[`, "val"))
@@ -201,7 +204,7 @@ for (s.comb in s.combinations) {
   # Clean up the memory
   rm(res.list)
   
-  pokaz("Save VCF-file...")
+  pokaz("Save VCF-file...", file=file.log.main, echo=echo.loop)
   file.vcf = paste0(path.snp, "snps_", s.comb, ref.suff, seq.suff, "_pangen.vcf")
   saveVCF2(snp.val, pos, chr.name = paste0("PanGen_Chr", i.chr), file.vcf = file.vcf,
            snp.ref = snp.ref)
@@ -252,7 +255,7 @@ for (s.comb in s.combinations) {
     next
   }
   
-  pokaz('Generating VCF-file for accession', acc)
+  pokaz('Generating VCF-file for accession', acc, file=file.log.main, echo=echo.loop)
   
   if (!(acc %in% colnames(snp.val))) {
     stop(sprintf("Accession '%s' is not present among SNP matrix columns", acc))
@@ -262,9 +265,7 @@ for (s.comb in s.combinations) {
     stop(sprintf("Combination file does not exist: %s", file.comb))
   }
   
-  pos.acc = h5read(file.comb, paste0(gr.accs.e, acc))
-  pos.acc = pos.acc[pos]
-  pos.acc[is.na(pos.acc)] = 0
+  pos.acc = ivlAccAt(h5IvlRead(file.comb, acc), pos)
   snp.val.acc = snp.val[pos.acc != 0, , drop = FALSE]
   pos.acc = pos.acc[pos.acc != 0]
   
@@ -287,7 +288,7 @@ for (s.comb in s.combinations) {
   snp.val.acc = snp.val.acc[ord, , drop = FALSE]
   snp.ref.acc = snp.ref.acc[ord]
   
-  pokaz("Save VCF-file for the accession", acc, "...")
+  pokaz("Save VCF-file for the accession", acc, "...", file=file.log.main, echo=echo.loop)
   file.vcf.acc = paste0(path.snp, "snps_", s.comb, ref.suff, seq.suff, "_", acc, ".vcf")
   saveVCF2(snp.val.acc, pos.acc, chr.name = paste0(acc, "_Chr", i.chr), file.vcf = file.vcf.acc,
            snp.ref = snp.ref.acc)

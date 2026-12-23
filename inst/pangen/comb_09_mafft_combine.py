@@ -149,20 +149,17 @@ def main():
 
     if not input_txt.exists():
         log.log(f"ERROR: input.txt not found: {input_txt}", echo=True)
-        print(f"ERROR: input.txt not found: {input_txt}", file=sys.stderr)
         sys.exit(1)
 
     input_paths = parse_input_paths(input_txt)
     genomes = [p.name for p in input_paths]
     if not genomes:
         log.log("ERROR: input.txt does not contain valid paths/genome names.", echo=True)
-        print("ERROR: input.txt does not contain valid paths/genome names.", file=sys.stderr)
         sys.exit(1)
 
     locus_idx = index_locus_files(folder)
     if not locus_idx:
         log.log(f"ERROR: no files matching locus_*.fasta found in folder {folder}", echo=True)
-        print(f"ERROR: no files matching locus_*.fasta found in folder {folder}", file=sys.stderr)
         sys.exit(1)
 
     # The number of loci comes from the input files, not from whatever happens
@@ -183,7 +180,6 @@ def main():
                    "(leftovers of a previous run; rerun with -cleanup)"
                    % (len(stale), max_locus, folder))
             log.log(msg, echo=True)
-            print(msg, file=sys.stderr)
 
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -239,17 +235,14 @@ def main():
                             out.write(("-" * L if L > 0 else "") + "\n")
 
         # optional progress
-        print(f"OK: processed locus batch {start}..{end}")
-        log.log("progress: locus batch %d..%d" % (start, end), echo=False)
+        log.log("progress: locus batch %d..%d" % (start, end))
 
-    print(f"OK: files created: {len(genomes)}")
-    print(f"Locus range: 1..{max_locus}")
     if missing_files_total:
-        print(f"Missing locus_*.fasta files in range: {missing_files_total} (empty lines inserted)")
-    print(f"Output directory: {out_dir}")
+        log.log("WARNING: missing locus_*.fasta files in range: %d (empty lines inserted)"
+                % missing_files_total, echo=True)
 
     log.log("DONE: genome files=%d  locus range=1..%d  missing locus files=%d  elapsed=%.1fs"
-            % (len(genomes), max_locus, missing_files_total, log.elapsed()), echo=True)
+            % (len(genomes), max_locus, missing_files_total, log.elapsed()))
 
 if __name__ == "__main__":
     main()

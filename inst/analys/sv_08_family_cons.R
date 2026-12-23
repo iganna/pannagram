@@ -38,11 +38,18 @@ option_list = list(
   make_option("--ends.cov",    type = "integer",   default = 2,    help = "Minimum coverage of a column at softer ends"),
   make_option("--ends.good",   type = "double",    default = 0.85, help = "Minimum share of good columns in the extended part of an end"),
   make_option("--mafft.args",  type = "character", default = "--op 5 --ep 0.2 --quiet", help = "Arguments of MAFFT"),
-  make_option("--force",       type = "logical",   default = F,    help = "Do not use the stored alignments")
+  make_option("--force",       type = "logical",   default = F,    help = "Do not use the stored alignments"),
+  make_option("--path.log", type = "character", default = NULL, help = "Path for log files"),
+  make_option("--log.level", type = "character", default = NULL, help = "Level of log to be shown on the screen")
 )
 
 opt_parser = OptionParser(option_list = option_list)
 opt = parse_args(opt_parser, args = args)
+
+# ***********************************************************************
+# ---- Logging ----
+
+source(system.file("utils/chunk_logging.R", package = "pannagram")) # a common code for all R logging
 
 # ***********************************************************************
 # ---- Paths and files ----
@@ -63,12 +70,12 @@ file.fam = paste0(path.sv, 'sv_families_', suff, '.txt')
 path.graphs = paste0(path.sv, 'graphs_', suff, '/')
 
 if(!file.exists(file.seqs)){
-  pokazAttention('No SVs found:', file.seqs)
+  pokazAttention('No SVs found:', file.seqs, file=file.log.main)
   quit(save = "no")
 }
 if(!file.exists(file.fam)){
-  pokazAttention('No families found:', file.fam)
-  pokazAttention('Please run the step -sv_families first')
+  pokazAttention('No families found:', file.fam, file=file.log.main)
+  pokazAttention('Please run the step -sv_families first', file=file.log.main)
   quit(save = "no")
 }
 if(!dir.exists(path.graphs)) stop(paste0('No graphs of the families: ', path.graphs, '. Please run the step -sv_families first'))
@@ -82,14 +89,15 @@ t.fam = file.mtime(file.fam)
 # ---- Reading the data ----
 
 seqs = readFasta(file.seqs)
-pokaz('Number of SV sequences:', length(seqs))
+pokaz('Number of SV sequences:', length(seqs), file=file.log.main, echo=echo.main)
 
 fam = fread(file.fam, sep = '\t', header = F, data.table = F)
 fam[[2]] = as.character(fam[[2]])
 fam = fam[fam[[1]] %in% names(seqs),]
 n.mem = table(fam[[2]])
 fam.ids = names(n.mem)[n.mem >= opt$min.members]
-pokaz('Number of families:', length(fam.ids), 'of', length(n.mem), 'with at least', opt$min.members, 'members')
+pokaz('Number of families:', length(fam.ids), 'of', length(n.mem), 'with at least', opt$min.members, 'members',
+      file=file.log.main, echo=echo.main)
 
 sv.by.fam = split(fam[[1]], fam[[2]])
 
@@ -158,7 +166,7 @@ oneFamily <- function(f.id){
 # ***********************************************************************
 # ---- All the families ----
 
-pokaz('Processing', length(fam.ids), 'families on', opt$cores, 'cores...')
+pokaz('Processing', length(fam.ids), 'families on', opt$cores, 'cores...', file=file.log.main, echo=echo.main)
 out = mclapply(fam.ids, oneFamily, mc.cores = opt$cores, mc.preschedule = F)
 
 tab = as.data.frame(rbindlist(lapply(out, function(x) x$res), fill = T))
@@ -177,11 +185,11 @@ write.table(tab[tab$status == 'ok', setdiff(colnames(tab), 'status'), drop = F],
             sep = '\t', quote = F, row.names = F)
 if(length(cons) > 0) writeFasta(cons, file.fasta)
 
-pokaz('Table of families:', file.tab)
-pokaz('Status of families:', file.status)
-pokaz('Consensus sequences:', file.fasta, '-', length(cons))
+pokaz('Table of families:', file.tab, file=file.log.main, echo=echo.main)
+pokaz('Status of families:', file.status, file=file.log.main, echo=echo.main)
+pokaz('Consensus sequences:', file.fasta, '-', length(cons), file=file.log.main, echo=echo.main)
 n.err = sum(tab$status != 'ok')
 if(n.err > 0){
-  pokazAttention('Families without a consensus:', n.err)
-  print(head(sort(table(sub('^error: ', '', tab$status[tab$status != 'ok'])), decreasing = T), 5))
+  pokazAttention('Families without a consensus:', n.err, file=file.log.main)
+  if(echo.main) print(head(sort(table(sub('^error: ', '', tab$status[tab$status != 'ok'])), decreasing = T), 5))
 }

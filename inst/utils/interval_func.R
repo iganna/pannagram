@@ -280,8 +280,8 @@ ivlFromH5Matrix <- function(m, s.name = 'Dataset'){
 
 #' Interval table of an accession from a file of either format
 #'
-#' The interval format (an n x 5 table, pannagram_n) is read as is; the vector
-#' format (signed own positions over the pangenome, 0 or NA for gaps, pannagram)
+#' The interval format (an n x 5 table) is read as is; the vector
+#' format (signed own positions over the pangenome, 0 or NA for gaps, the former pannagram)
 #' is converted with ivlFromVec(). Blocks are not defined for the vector format
 #' (\code{block} is 0).
 #' @param file Path to the HDF5 file.

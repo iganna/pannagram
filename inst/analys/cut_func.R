@@ -52,6 +52,11 @@ getPannagramPaths <- function(path.proj = NULL, dot.args = list()) {
 #'
 #' @return A matrix where each row corresponds to an accession and columns represent aligned bases in the specified region.
 #'
+#' @note INTERVAL FORMAT. Reads alignments written by `pannagram`, where
+#'   /accs/<acc> is an interval table (see utils/interval_func.R). In `mode = "pos"`
+#'   only the requested window is materialised -- the rest of the alignment is never
+#'   touched -- and the accession position is mapped by binary search instead of the
+#'   former `which(v == pos)` scan over the whole pangenome.
 #' @export
 getRegion <- function(i.chr, acc, p.beg, p.end,
                       path.proj = NULL,
@@ -109,11 +114,9 @@ getRegion <- function(i.chr, acc, p.beg, p.end,
       file.mode <- file.path(path.seq, paste0("seq_", i.chr, "_", i.chr, ref.suff, seq.suff, ".h5"))
     }
   } else if (mode == "pos") {
-    
-    file.mode <- file.path(path.msa, paste0(aln.type, '_', i.chr, '_', i.chr, ref.suff, '_chunked.h5'))
-    if(!file.exists(file.mode)){
-      file.mode <- file.path(path.msa, paste0(aln.type, '_', i.chr, '_', i.chr, ref.suff, '.h5'))  
-    }
+    # Interval tables are chunked by construction, so there is no separate
+    # "_chunked" variant to prefer any more.
+    file.mode <- file.msa
   }
   
   if (!file.exists(file.mode)) stop(paste("File", file.mode, "does not exist"))
@@ -127,12 +130,21 @@ getRegion <- function(i.chr, acc, p.beg, p.end,
   if (!(tolower(acc) %in% s.pangenome)) {
     
     if (!(acc %in% accessions)) stop("Provided acc is not in the alignment")
-    v <- rhdf5::h5read(file.msa, paste0(gr.accs.e, acc))
-    
+    ivl.ref <- h5IvlRead(file.msa, acc)
+    len.pan <- h5AccLen(file.msa, acc)
+
+    # Binary search instead of `which(v == pos)`. The legacy code compared the SIGNED
+    # stored value, i.e. it only ever matched plus-strand positions -- keep that.
+    mapPos <- function(q){
+      i <- ivlPanAt(ivl.ref, q)
+      i <- i[i > 0]
+      if (length(i) == 0) return(integer(0))
+      i[ivlAccAt(ivl.ref, i[1]) == q]
+    }
     p.beg.acc = p.beg
     p.end.acc = p.end
-    p.beg <- which(v == p.beg)
-    p.end <- which(v == p.end)
+    p.beg <- mapPos(p.beg)
+    p.end <- mapPos(p.end)
 
     if (length(p.beg) == 0){
       pokazAttention("Position", p.beg.acc, "is not found in the alignment of the accession", acc,
@@ -145,9 +157,11 @@ getRegion <- function(i.chr, acc, p.beg, p.end,
       return(NULL)
     }
     
-    v <- v[p.beg:p.end]
-    v <- v[v != 0]
-    if (is.unsorted(v)) stop("The region is not in one synteny block")
+    # Values of the window go up: inside intervals they do, check between them
+    ivl.win = ivlKeep(ivl.ref, data.frame(beg = p.beg, end = p.end))
+    v.beg = ivlVBeg(ivl.win)
+    v.end = v.beg + ivl.win$len - 1
+    if (any(v.beg[-1] < v.end[-length(v.end)])) stop("The region is not in one synteny block")
     
   }
   
@@ -161,11 +175,16 @@ getRegion <- function(i.chr, acc, p.beg, p.end,
   for (i in seq_along(accessions)) {
     acc_i <- accessions[i]
     if (echo) pokaz("Sequence of accession", acc_i)
-    aln.mx[i, ] <- rhdf5::h5read(
-      file.mode,
-      paste0(gr.accs.e, acc_i),
-      index = list(p.beg:p.end)
-    )
+    if (mode == "pos") {
+      # Only the window is expanded; nothing else of the accession is read.
+      aln.mx[i, ] <- ivlToVecRange(h5IvlRead(file.mode, acc_i), p.beg, p.end)
+    } else {
+      aln.mx[i, ] <- rhdf5::h5read(
+        file.mode,
+        paste0(gr.accs.e, acc_i),
+        index = list(p.beg:p.end)
+      )
+    }
   }
   return(aln.mx)
 }
@@ -175,4 +194,3 @@ cutAln <- function(...) {
   pokazAttention("Function 'cutAln()' is deprecated. Please use 'getRegion()' instead.")
   getRegion(...)
 }
-

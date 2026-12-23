@@ -148,7 +148,7 @@ if(num.cores == 1){
     end <- min(start + batch.size - 1, length(accessions))  # Define the end of the current batch
     batch.accessions <- accessions[start:end]  # Subset accessions for the current batch
     
-    pokaz(batch.accessions)
+    pokaz(batch.accessions, file=file.log.main, echo=echo.main)
     
     # Create and register a new cluster for the current batch
     myCluster <- makeCluster(num.cores, type = "PSOCK")

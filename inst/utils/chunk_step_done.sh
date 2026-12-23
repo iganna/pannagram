@@ -2,7 +2,7 @@
 #           STEP DONE
 # ----------------------------------------------------------------------------
 
-with_level 1 pokaz_message "Step is done."
+with_level 2 pokaz_message "Step is done."
 
 ((step_num = step_num + 1))
 

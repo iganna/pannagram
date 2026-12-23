@@ -726,8 +726,7 @@ def main() -> int:
                 block.clear()
 
                 if args.progress_every and locus_idx % args.progress_every == 0:
-                    print(f"[progress] loci processed: {locus_idx}", file=sys.stderr)
-                    log.log("progress: %d loci processed" % locus_idx, echo=False)
+                    log.log("progress: %d loci processed" % locus_idx)
 
         # flush tail
         if block:
@@ -738,13 +737,12 @@ def main() -> int:
             raise RuntimeError(f"Expected exactly {args.expected_lines} loci, but read {locus_idx}.")
 
         log.log("DONE: genomes=%d loci=%d bad/timeout=%d elapsed=%.1fs"
-                % (n_genomes, locus_idx, len(bad_locus_nos), log.elapsed()), echo=True)
+                % (n_genomes, locus_idx, len(bad_locus_nos), log.elapsed()))
         if bad_locus_nos:
             preview = ", ".join(str(x) for x in bad_locus_nos[:50])
             more = "" if len(bad_locus_nos) <= 50 else " ... (+%d more)" % (len(bad_locus_nos) - 50)
             log.log("bad/timeout loci: %s%s" % (preview, more))
 
-        print(f"[done] genomes={n_genomes}, loci={locus_idx}, outdir={args.outdir}", file=sys.stderr)
         return 0
 
     finally:

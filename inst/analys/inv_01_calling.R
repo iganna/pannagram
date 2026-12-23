@@ -27,7 +27,8 @@ option_list = list(
   make_option("--len.min", type = "integer", default = 1000, help = "Minimal length of an inversion (aligned positions)"),
   make_option("--tol", type = "integer", default = 500, help = "Tolerance of ragged ends of breakpoints"),
   make_option("--cores",             type = "integer",   default = 1,            help = "number of cores to use for parallel processing"),
-  make_option("--path.log",         type = "character", default = NULL, help = "Path for log files")
+  make_option("--path.log",         type = "character", default = NULL, help = "Path for log files"),
+  make_option("--log.level", type = "character", default = NULL, help = "Level of log to be shown on the screen")
 );
 
 opt_parser = OptionParser(option_list=option_list);
@@ -48,18 +49,18 @@ path.inv <- opt$path.inv
 if(!dir.exists(path.inv)) stop(paste0('No directory for inversions found!', path.inv))
 
 num.cores <- opt$cores
-pokaz('Number of cores', num.cores)
+pokaz('Number of cores', num.cores, file=file.log.main, echo=echo.main)
 
 len.min <- opt$len.min
 tol <- opt$tol
-pokaz('Minimal length of an inversion:', len.min, 'Tolerance of breakpoints:', tol)
+pokaz('Minimal length of an inversion:', len.min, 'Tolerance of breakpoints:', tol, file=file.log.main, echo=echo.main)
 
 # Accessions to analyse
 acc.anal <- opt$acc.anal
 if(is.null(acc.anal) || acc.anal == 'NULL') acc.anal = NULL
 if(!is.null(acc.anal)){
   if (!file.exists(acc.anal)) {
-    pokazAttention('File', acc.anal, 'does NOT exists, so no accession filtration is applied.')
+    pokazAttention('File', acc.anal, 'does NOT exists, so no accession filtration is applied.', file=file.log.main)
     acc.anal = NULL
   } else {
     tmp = read.table(acc.anal, stringsAsFactors = F, colClasses = 'character', quote = "", comment.char = "")
@@ -104,11 +105,11 @@ for(s.comb in s.combinations){
   r.chr = strsplit(s.comb, '_')[[1]][2]
   if(q.chr != r.chr) {
     pokazAttention('Alignment of query chromosome', q.chr,
-                   'to the reference chromosome', r.chr, 'will be skipped.')
+                   'to the reference chromosome', r.chr, 'will be skipped.', file=file.log.main)
     next
   }
 
-  pokaz('Run for combination', s.comb, "...")
+  pokaz('Run for combination', s.comb, "...", file=file.log.main, echo=echo.loop)
   file.comb = paste0(path.features.msa, aln.pref, s.comb, ref.suff,'.h5')
   if(!file.exists(file.comb)) stop('Alignment file does not exist')
 
@@ -117,7 +118,7 @@ for(s.comb in s.combinations){
   if(!is.null(acc.anal)){
     accessions = intersect(accessions, acc.anal)
     if(length(setdiff(acc.anal, accessions)) > 0) {
-      pokazAttention('Not all the accessions of interest are in the Alignment.')
+      pokazAttention('Not all the accessions of interest are in the Alignment.', file=file.log.main)
     }
   }
   if(length(accessions) < 2) next
@@ -141,9 +142,9 @@ for(s.comb in s.combinations){
   parallel::stopCluster(myCluster)
   names(blocks.list) = accessions
 
-  pokaz('Find inversions...')
+  pokaz('Find inversions...', file=file.log.main, echo=echo.loop)
   res = invCall(blocks.list, len.pan, len.min, tol)
-  pokaz('Inversions:', nrow(res$inv), 'Complex rearrangements:', nrow(res$cplx))
+  pokaz('Inversions:', nrow(res$inv), 'Complex rearrangements:', nrow(res$cplx), file=file.log.main, echo=echo.loop)
 
   for(s in c('inv', 'cplx')){
     if(nrow(res[[s]]) == 0) next
@@ -203,5 +204,5 @@ file.cplx = paste0(path.inv, 'inversions_complex', ref.suff, '.txt')
 n.inv = saveInv(inv.all, file.inv, s.header.inv)
 n.cplx = saveInv(cplx.all, file.cplx, s.header.cplx)
 
-pokaz('Inversions:', n.inv, 'saved to', file.inv)
-pokaz('Complex rearrangements:', n.cplx, 'saved to', file.cplx)
+pokaz('Inversions:', n.inv, 'saved to', file.inv, file=file.log.main, echo=echo.main)
+pokaz('Complex rearrangements:', n.cplx, 'saved to', file.cplx, file=file.log.main, echo=echo.main)

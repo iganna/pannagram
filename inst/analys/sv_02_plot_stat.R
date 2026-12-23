@@ -26,7 +26,9 @@ option_list = list(
   make_option("--path.sv", type = "character", default = NULL, help = "Path to sv dir"),
   make_option("--path.figures", type = "character", default = "",   help = "Path to folder with figures"),
   make_option("--cores",     type = "integer",   default = 1, help = "number of cores to use for parallel processing"),
-  make_option("--len.min",     type = "integer",   default = 15, help = "Minimal length for plotting")
+  make_option("--len.min",     type = "integer",   default = 15, help = "Minimal length for plotting"),
+  make_option("--path.log", type = "character", default = NULL, help = "Path for log files"),
+  make_option("--log.level", type = "character", default = NULL, help = "Level of log to be shown on the screen")
 );
 
 opt_parser = OptionParser(option_list=option_list);
@@ -100,7 +102,7 @@ if(ref.suff != ''){
 
 file.sv.pos = paste0(path.sv, 'sv_pangen_pos',ref.suff,'.rds')
 if(!file.exists(file.sv.pos)){
-  pokazAttention('SVs were not generated.')
+  pokazAttention('SVs were not generated.', file=file.log.main)
   quit(save = "no")
 }
 sv.all = readRDS(file.sv.pos)
@@ -227,7 +229,7 @@ if((nrow(sv.se) > 0) && (f.max != 1)){
 # save(list = ls(), file = "tmp_workspace_good.RData")
 
 if(sum(sv.se$len > len.min) == 0){
-  pokazAttention('No simple SVs longer than', len.min, 'bp, length distributions are not plotted.')
+  pokazAttention('No simple SVs longer than', len.min, 'bp, length distributions are not plotted.', file=file.log.main)
   quit(save = "no")
 }
 

@@ -279,7 +279,7 @@ def main() -> int:
                 ))
 
                 if args.progress_every and locus_no % args.progress_every == 0:
-                    print(f"[queued] loci: {locus_no}", file=sys.stderr)
+                    log.log("queued: %d loci" % locus_no)
 
             ok = 0
             for fut in as_completed(futures):
@@ -301,7 +301,7 @@ def main() -> int:
 
             log.log("DONE: aligner=boundary_d genomes=%d loci=%d aligned=%d skipped(done before)=%d "
                     "errors=%d elapsed=%.1fs"
-                    % (len(in_files), locus_no, ok, n_skip, len(errors), log.elapsed()), echo=True)
+                    % (len(in_files), locus_no, ok, n_skip, len(errors), log.elapsed()))
             log.log("time A: %.1fs  time refine: %.1fs  (sum over loci)" % (t_a, t_refine))
             log.log("implementations: %s" % ", ".join("%s=%d" % kv for kv in sorted(n_impl.items())))
 
@@ -315,8 +315,6 @@ def main() -> int:
                       f"inputs: {args.inputs_list}", file=sys.stderr)
                 return 1
 
-            print(f"[done] aligner=boundary_d genomes={len(in_files)} loci={locus_no} "
-                  f"aligned={ok} skipped={n_skip}", file=sys.stderr)
             return 0
 
         finally:

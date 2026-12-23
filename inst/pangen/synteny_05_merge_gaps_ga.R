@@ -148,8 +148,6 @@ loop.function <- function(f.maj,
   # One log file per worker (bounded number of files); also the checkpoint ledger
   file.log.loop = initLoopLog(path.log)
 
-  pokaz(file.log.loop)
-  
   # --- --- --- --- --- --- --- --- --- --- ---
   # Parser prefix of the result file
   info <- pref2info(pref.comb)
@@ -209,7 +207,7 @@ loop.function <- function(f.maj,
                          base.fas.bw = base.fas.bw)
   }
   
-  pokaz('after skeleton')
+  pokaz('after skeleton', file=file.log.loop, echo=echo.loop)
   
   # Length of the base chromosome
   # OLD APPROXIMATION: max.chr.len = max(max(x.sk$V4), max(x.sk$V5)) + 10^6  # length of the reference genome
@@ -220,7 +218,7 @@ loop.function <- function(f.maj,
   }
   chr.len = read.table(file.acc.len, stringsAsFactors = F, header = 1)
   max.chr.len = chr.len$len[as.numeric(base.chr)]
-  pokaz('Length of the reference chromosome is ', max.chr.len)
+  pokaz('Length of the reference chromosome is ', max.chr.len, file=file.log.loop, echo=echo.loop)
   
   # ---- Read Gaps between normal blocks ----
   
@@ -294,13 +292,13 @@ loop.function <- function(f.maj,
     # if(sum(x.gap$V3 > x.gap$q.end) > 0) stop('query')
     # if(sum(x.gap$V5 > x.gap$b.end) > 0) stop('base')
     
-    pokaz('before1')
+    pokaz('before1', file=file.log.loop, echo=echo.loop)
     if(check.genomes){
       checkCorrespToGenome(setDir(x.gap, base.len = base.len), 
                            query.fas = query.fas.chr,
                            base.fas.fw = base.fas.fw,
                            base.fas.bw = base.fas.bw)
-      pokaz('after1')
+      pokaz('after1', file=file.log.loop, echo=echo.loop)
     }
     
     # save(list = ls(), file = "tmp_workspace.RData")
@@ -308,13 +306,13 @@ loop.function <- function(f.maj,
     x.gap = glueZero(x.gap)
     x.gap$idx = 1:nrow(x.gap)
     
-    pokaz('before11')
+    pokaz('before11', file=file.log.loop, echo=echo.loop)
     if(check.genomes){
       checkCorrespToGenome(setDir(x.gap, base.len = base.len), 
                            query.fas = query.fas.chr,
                            base.fas.fw = base.fas.fw,
                            base.fas.bw = base.fas.bw)
-      pokaz('after11')
+      pokaz('after11', file=file.log.loop, echo=echo.loop)
     }
     
     # Split gaps by their connecting-block id ONCE (was x.gap[x.gap$pref1 == s,] per
@@ -359,13 +357,13 @@ loop.function <- function(f.maj,
       # Clean overlaps from both (base and query) sides
       x.res = cleanOverlaps(x.res)
       
-      pokaz('before13')
+      pokaz('before13', file=file.log.loop, echo=echo.loop)
       if(check.genomes){
         checkCorrespToGenome(setDir(x.tmp, base.len = base.len), 
                              query.fas = query.fas.chr,
                              base.fas.fw = base.fas.fw,
                              base.fas.bw = base.fas.bw)
-        pokaz('after13')
+        pokaz('after13', file=file.log.loop, echo=echo.loop)
       }
       
     } else {
@@ -373,7 +371,7 @@ loop.function <- function(f.maj,
       x.res <- data.frame(matrix(NA, nrow = 0, ncol = length(colnames(x.sk)), 
                                  dimnames = list(NULL, colnames(x.sk))))
     }
-    rm(x.gap, x.tmp, df.gap, cnt, idx.good)
+    suppressWarnings(rm(x.gap, x.tmp, df.gap, cnt, idx.good))
     
   } else {
     # Create empty
@@ -382,14 +380,14 @@ loop.function <- function(f.maj,
   }
   
   
-  pokaz('before2')
+  pokaz('before2', file=file.log.loop, echo=echo.loop)
   if(nrow(x.res) > 0){
     if(check.genomes){
       checkCorrespToGenome(setDir(x.res, base.len = base.len), 
                            query.fas = query.fas.chr,
                            base.fas.fw = base.fas.fw,
                            base.fas.bw = base.fas.bw)  
-      pokaz('after2')
+      pokaz('after2', file=file.log.loop, echo=echo.loop)
     }
   }
   
@@ -536,16 +534,16 @@ loop.function <- function(f.maj,
     x.bw = glueZero(x.bw)
     x.bw = cleanOverlaps(x.bw)
     
-    pokaz('before3')
+    pokaz('before3', file=file.log.loop, echo=echo.loop)
     if(check.genomes){
       checkCorrespToGenome(setDir(x.bw, base.len = base.len),
                            query.fas = query.fas.chr,
                            base.fas.fw = base.fas.fw,
                            base.fas.bw = base.fas.bw)
-      pokaz('after3')
+      pokaz('after3', file=file.log.loop, echo=echo.loop)
     }
     
-    rm(x.gap, x.tmp, pos.shift, id.corresp, num.q, num.r, df.gap, idx.bw, idx.remain)
+    suppressWarnings(rm(x.gap, x.tmp, pos.shift, id.corresp, num.q, num.r, df.gap, idx.bw, idx.remain))
     gc()
     
   } else {

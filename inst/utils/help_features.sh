@@ -2,7 +2,7 @@ print_usage() {
     cat << EOF
 Usage: ${0##*/} -path_project PROJECT_DIR
                 [-ref REF]
-                [-h] [-cores NUM_CORES]
+                [-h] [-cores NUM_CORES] [-log LOG_LEVEL]
                 [-synteny] [-consensus] [-snp]
                 [-aln_type ALN_TYPE]
 
@@ -12,6 +12,12 @@ This script manages various genomic analyses and alignments.
 Options:
     -h, --help                      Display this help message and exit;
     -cores NUM_CORES                Number of cores for parallel processing (default is 1);
+    -log LOG_LEVEL                  The level of logging to be shown on the screen;
+                                    Options: 
+                                        0 - off (only errors)
+                                        1 - step names and warnings (default)
+                                        2 - step progress
+                                        3 - full logging
 
     -path_project PROJECT_DIR       Path to pannagram (project) output directory;
 
@@ -20,11 +26,11 @@ Options:
     -consensus                      Obtain consensus sequence for the pangenome alignment;
     -snp                            Get VCF file with SNPs;
     -snp_acc ACC                    With -snp or -seq_snp: also the VCF file in coordinates of ACC;
-    -seq_snp                        features_n only: consensus and SNPs in one pass, straight from
+    -seq_snp                        consensus and SNPs in one pass, straight from
                                     the alignment and chromosomes (the same files as -consensus -snp);
     -snp_singer                     With -seq_snp: also save VCF files for SINGER (singer_*.vcf):
                                     biallelic positions without gaps, haploid genotypes;
-    -gfa                            features_n only: pangenome graph in the GFA 1.1 format
+    -gfa                            pangenome graph in the GFA 1.1 format
                                     (features/gfa/pangen*.gfa): segments, links and walks (W)
                                     of accessions in their own coordinates, e.g. for vg giraffe;
     -gfa_sim SIM                    With -gfa: neighbouring bubbles with the same groups of accessions
@@ -52,13 +58,13 @@ Options:
     -annot_snap                     Keep a gene with an unaligned end, moving the end inwards;
 
 
-    -inv                            features_n only: inversions, one row per inversion, the orientation of every accession
+    -inv                            inversions, one row per inversion, the orientation of every accession
                                     relative to the pangenome coordinate (1, -1, 0 - no data);
                                     nested inversions are found by positions; complex rearrangements
                                     are saved separately (features/inversions/);
     -inv_len LEN                    With -inv: minimal length of an inversion and the tolerance
                                     of ragged ends of breakpoints (default: 1000);
-    -inv_plot                       features_n only: pictures of the inversions on the synteny plot, one per chromosome,
+    -inv_plot                       pictures of the inversions on the synteny plot, one per chromosome,
                                     the accessions with an inversion are framed and labeled with the ids from the table
                                     (plots/inversions/). Needs the table of inversions (-inv) and the synteny blocks (-blocks);
 

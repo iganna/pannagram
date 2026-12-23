@@ -1,4 +1,10 @@
 #!/bin/bash
+#
+# pannagram -- the alignment pipeline. The alignments are stored in
+# the INTERVAL format: every /accs/<acc> dataset is an integer table
+#     pan.beg | acc.beg | len | delta | block
+# instead of a full vector along the pangenome coordinate (see
+# utils/interval_func.R). The former pipeline with the vectors is in inst/old/classic.
 
 INSTALLED_PATH=${PANNAGRAM_PATH:-$(Rscript -e "cat(system.file(package = 'pannagram'))")}
 
@@ -21,6 +27,10 @@ source $INSTALLED_PATH/utils/help_pannagram.sh
 source $INSTALLED_PATH/utils/argparse_pannagram.sh
 source $INSTALLED_PATH/utils/chunk_paths.sh
 
+# Out-of-place synteny blocks (translocation suspects): written at synteny_01,
+# read by comb_14_trans_check after the pangenome is built
+path_suspect="${path_inter}suspect/"
+
 # The launchers are symlinks into the working tree while the helpers above come
 # from the installed package, so the two can get out of step.
 if ! declare -F set_step_paths > /dev/null; then
@@ -35,6 +45,36 @@ check_dir "${path_project}"
 
 mkdir -p "${path_inter}"
 mkdir -p ${path_log}
+
+# LOGS
+log_level=${log_level:-1}  # Set the default value to 'steps'
+
+if ! [[ "$log_level" =~ ^[0-3]$ ]]; then
+    pokaz_error "Error: log_level must be a number between 0 and 3."
+    help_in_box
+    exit 1
+fi
+
+# File with steps logs
+file_log="${path_log}steps.log"
+> "${file_log}"
+
+
+# Function for levels
+
+with_level() {
+    local log_level_command=$1
+    local pokaz_command=$2
+    shift 2
+    local message="$*"
+
+    # Print to the console
+    if [ "${log_level_command}" -le "${log_level}" ]; then
+        $pokaz_command "$message"
+    fi
+
+    $pokaz_command "$message" | sed 's/\x1b\[[0-9;]*m//g' >> "$file_log"
+}
 
 # Handling accessions
 genome_extensions=('fasta' 'fna' 'fa' 'fas')
@@ -70,7 +110,7 @@ if [ -n "${acc_file}" ] && ! [ -f "${acc_file}" ]; then
 fi
 
 if [ -n "${acc_file}" ] && [ -f "${acc_file}" ]; then
-    pokaz_message "File with accessions is provided"
+    with_level 2 pokaz_message "File with accessions is provided"
     # Read names from the file into an array
     while IFS= read -r name || [ -n "$name" ]; do
         [ -z "$name" ] && continue  # skip empty lines
@@ -86,7 +126,7 @@ if [ ${#acc_target[@]} -ne 0 ]; then
         if [[ " ${acc_set[@]} " =~ " ${acc} " ]]; then
             common_acc+=("$acc")
         else
-            pokaz_attention "Warning: ${acc} from acc_target is not found in acc_set"
+            with_level 1 pokaz_attention "Warning: ${acc} from acc_target is not found in acc_set"
         fi
     done
 
@@ -142,7 +182,7 @@ else
         exit 1
     fi
 
-    pokaz_message "Number of genomes for randomization: ${ref_num}"
+    with_level 2 pokaz_message "Number of genomes for randomization: ${ref_num}"
 
     # Check if ref_num is greater than the number of genomes in acc_set
     if (( ref_num > ${#acc_set[@]} )); then
@@ -161,7 +201,7 @@ else
         # Check if the number of reference genomes is sufficient
         if (( ${#refs_all[@]} < $ref_num )); then
             genomes_needed=$((ref_num - ${#refs_all[@]}))
-            pokaz_attention "Not enough reference genomes. Adding $genomes_needed genome(s)."
+            with_level 1 pokaz_attention "Not enough reference genomes. Adding $genomes_needed genome(s)."
 
             # Add genomes from acc_set to refs_all to satisfy the number of ref_num, ensuring no repeats
             for genome in "${acc_set[@]}"; do
@@ -177,7 +217,7 @@ else
     fi
 
     # Print the selected reference genomes for verification
-    pokaz_message "Names of genomes for randomization: $(IFS=,; echo "${refs_all[*]}")"
+    with_level 1 pokaz_message "Names of genomes for randomization: $(IFS=,; echo "${refs_all[*]}")"
 
 fi
 
@@ -186,7 +226,7 @@ fi
 # echo "Num_Chr $nchr Num_Chr_Ref $nchr_ref"
 if [ -z "${nchr}" ] && [ -z "${nchr_ref}" ]; then  # Both nchr and nchr_ref are not defined.
     # Try to define options for number of chromosomes
-    pokaz_stage "Define the number of chromosomes..."
+    with_level 2 pokaz_stage "Define the number of chromosomes..."
 
     if [ "${mode_pangen}" == "${name_mode_pre}" ]; then  # PRE mode
         nchr=0
@@ -195,7 +235,8 @@ if [ -z "${nchr}" ] && [ -z "${nchr_ref}" ]; then  # Both nchr and nchr_ref are 
         # Define from files
         # Count the number of chromosomes in files
         counts=()
-        pokaz_message "Accession Number_of_Chromosomes"
+        counts_acc=()
+        with_level 2 pokaz_message "Accession Number_of_Chromosomes"
         for ext in "${genome_extensions[@]}"; do
             # Loop over each element in acc_set
             for acc in "${acc_set[@]}"; do
@@ -205,8 +246,9 @@ if [ -z "${nchr}" ] && [ -z "${nchr_ref}" ]; then  # Both nchr and nchr_ref are 
                 # Check if the file exists
                 if [[ -f "$file" ]]; then
                     count=$(grep -c '^>' "$file")
-                    pokaz_message "${acc}  ${count}"
+                    with_level 2 pokaz_message "${acc}  ${count}"
                     counts+=("$count")
+                    counts_acc+=("${acc}: ${count}")
                 fi
             done
         done
@@ -216,6 +258,7 @@ if [ -z "${nchr}" ] && [ -z "${nchr_ref}" ]; then  # Both nchr and nchr_ref are 
             nchr=${counts[0]}
             nchr_ref=${nchr}
         else
+            pokaz_error "Number of chromosomes: ${counts_acc[*]}"
             pokaz_error "Error: Genomes have different number of chromosomes. Please change files or specify the number -nchr."
             help_in_box
             exit 1
@@ -334,6 +377,11 @@ p_ident="${p_ident:-85}"
 p_ident_gap="${p_ident_gap:-85}"  
 part_len="${part_len:-1000}"
 max_len_gap="${max_len_gap:-25000}"
+extra_aligner="${extra_aligner:-D}"
+if [[ $extra_aligner != D && $extra_aligner != Dplus ]]; then
+    pokaz_error "Error: -extra_aligner should be D or Dplus, not '${extra_aligner}'"
+    exit 1
+fi
 # ---- word_size defaults (tuned 2026-07-10; override with -word_size / -word_size_gap) ----
 # STEP 3 (parts vs reference): 28  -> coarse seeding; coverage is INSENSITIVE to this (gap-fill
 #                                     recovers what coarse seeding misses), so pick it for speed.
@@ -380,47 +428,16 @@ fi
 cores="${cores:-1}"
 
 
-# LOGS
-log_level=${log_level:-1}  # Set the default value to 'steps'
-
-if ! [[ "$log_level" =~ ^[0-3]$ ]]; then
-    pokaz_error "Error: log_level must be a number between 0 and 3."
-    help_in_box
-    exit 1
-fi
-
-# File with steps logs
-file_log="${path_log}steps.log"
-> "${file_log}"
-
-
-# Function for levels
-
-with_level() {
-    local log_level_command=$1
-    local pokaz_command=$2
-    shift 2
-    local message="$*"
-
-    # Print to the console
-    if [ "${log_level_command}" -le "${log_level}" ]; then
-        $pokaz_command "$message"
-    fi
-
-    $pokaz_command "$message" | sed 's/\x1b\[[0-9;]*m//g' >> "$file_log"
-}
-
-
 # MESSAGES
 
 if [ "${mode_pangen}" == "${name_mode_pre}" ]; then  # PRE mode
     message_mode="Pannagram runs in the PRELIMINARY mode with reference $ref_name."
 elif [ "${mode_pangen}" == "${name_mode_ref}" ]; then  # PRE mode
-    message_mode="Pannagram runs in the REFENRECE-based mode with reference $ref_name."
+    message_mode="Pannagram runs in the REFERENCE-based mode with reference $ref_name."
 elif [ "${mode_pangen}" == "${name_mode_msa}" ]; then  # PRE mode
-    message_mode="Pannagram runs in the REFENRECE-FREE Alignment mode (Pangenome Alignment)."
+    message_mode="Pannagram runs in the REFERENCE-FREE Alignment mode (Pangenome Alignment)."
 else 
-    with_level 1 pokaz_error "Error: Wrong running mode"
+    with_level 0 pokaz_error "Error: Wrong running mode"
     help_in_box
     exit 1
 fi
@@ -436,11 +453,33 @@ with_level 2 pokaz_message "Number of cores: ${cores}"
 file_params="${path_log}command.log"
 # Fingerprint of the set of genomes (order does not matter)
 cur_acc_hash=$(printf "%s\n" "${acc_set[@]}" | LC_ALL=C sort | cksum | cut -d' ' -f1)
+aligner="${PANNAGRAM_ALIGNER}"
+extra_reset_steps=()
 
 if [[ -f "$file_params" ]]; then
 
     # Loading previous parameters
     source "$file_params"
+
+    # No -fastga/-blast: the project goes on with its own aligner;
+    # projects before this check were made with BLAST or have no record
+    aligner="${aligner:-${prev_aligner:-blast}}"
+    if [[ "${prev_aligner:-blast}" != "$aligner" ]]; then
+        pokaz_error "Error: Aligner has been changed: ${prev_aligner:-blast} -> $aligner. Use another -path_project."
+        exit 1
+    fi
+
+    # Another aligner of the extra fragments: the extra stages are recomputed from
+    # comb_12_extra1 (pan and comb_11_extra1 stay). Projects before this option used D.
+    if [[ "${prev_extra_aligner:-D}" != "$extra_aligner" ]]; then
+        with_level 1 pokaz_attention "Aligner of the extra fragments: ${prev_extra_aligner:-D} -> ${extra_aligner}, the extra stages from comb_12_extra1 are recomputed"
+        for id in comb_12_extra1 comb_13_extra1 comb_11_extra2 comb_12_extra2 \
+                  comb_13_extra2 comb_14_trans_extra2; do
+            if [[ -f ${path_log}${id}_done ]] || compgen -G "${path_log}${id}/*" >/dev/null; then
+                extra_reset_steps+=("$id")
+            fi
+        done
+    fi
 
     if [[ "$prev_mode_pangen" != "$mode_pangen" ]]; then
         if [[ "$prev_mode_pangen" == "$name_mode_ref" && "$mode_pangen" == "$name_mode_pre" ]]; then
@@ -493,31 +532,123 @@ if [[ -f "$file_params" ]]; then
 
     # These ones are changed on purpose sometimes (to recompute only the late steps): warn only
     [[ -n "${prev_w_size+x}" && "${prev_w_size}" != "${w_size}" ]] && \
-        pokaz_attention "Warning: w_size ${prev_w_size} -> ${w_size}, the finished steps keep the old value"
+        with_level 1 pokaz_attention "Warning: w_size ${prev_w_size} -> ${w_size}, the finished steps keep the old value"
     [[ -n "${prev_w_size_gap+x}" && "${prev_w_size_gap}" != "${w_size_gap}" ]] && \
-        pokaz_attention "Warning: w_size_gap ${prev_w_size_gap} -> ${w_size_gap}, the finished steps keep the old value"
+        with_level 1 pokaz_attention "Warning: w_size_gap ${prev_w_size_gap} -> ${w_size_gap}, the finished steps keep the old value"
 fi
 
+# FastGA on whole genomes, -blast for BLAST of parts
+aligner="${aligner:-fastga_whole}"
+PANNAGRAM_ALIGNER="${aligner}"
+
 echo "prev_mode_pangen=${mode_pangen}" > "$file_params"
+echo "prev_path_in=${path_in}" >> "$file_params"
+echo "prev_part_len=${part_len}" >> "$file_params"
+echo "prev_purge_reps=${purge_reps}" >> "$file_params"
+echo "prev_p_ident=${p_ident}" >> "$file_params"
+echo "prev_p_ident_gap=${p_ident_gap}" >> "$file_params"
+echo "prev_aligner=${aligner}" >> "$file_params"
+echo "prev_extra_aligner=${extra_aligner}" >> "$file_params"
 echo "prev_acc_hash=${cur_acc_hash}" >> "$file_params"
 echo "prev_acc_n=${#acc_set[@]}" >> "$file_params"
 echo "prev_refs=\"${refs_all[*]}\"" >> "$file_params"
 echo "prev_nchr=${nchr}" >> "$file_params"
 echo "prev_w_size=${w_size}" >> "$file_params"
 echo "prev_w_size_gap=${w_size_gap}" >> "$file_params"
-echo "prev_path_in=${path_in}" >> "$file_params"
-echo "prev_part_len=${part_len}" >> "$file_params"
-echo "prev_purge_reps=${purge_reps}" >> "$file_params"
-echo "prev_p_ident=${p_ident}" >> "$file_params"
-echo "prev_p_ident_gap=${p_ident_gap}" >> "$file_params"
+
+# Aligner for the parts and the gaps steps: FastGA on whole genomes (default) or BLAST.
+# PANNAGRAM_ALIGNER=fastga runs the *_ga.sh twins, which write the same
+# BLAST-format tables, so everything downstream is unchanged.
+# PANNAGRAM_ALIGNER=fastga_whole: FastGA on whole genomes, no parts at all
+# (query_03_fastga_whole_ga.sh + synteny_01_majoir_ga.R).
+# Gaps are short: FastGA pays its fixed cost on each of them, so with fastga_whole
+# the gaps stay with BLAST.
+script_parts="query_03_blast_parts"
+script_maj="synteny_01_majoir"
+script_gaps="synteny_03_get_gaps"
+script_merge="synteny_05_merge_gaps"
+gaps_suffix=""
+name_aln_parts="BLAST of parts"
+name_aln_gaps="BLAST of gaps"
+if [ "${PANNAGRAM_ALIGNER}" == "fastga" ]; then
+    aln_suffix="_ga"
+    gaps_suffix="_ga"
+    name_aln_parts="FastGA of parts"
+    name_aln_gaps="FastGA of gaps"
+    with_level 1 pokaz_message "Aligner: FastGA"
+elif [ "${PANNAGRAM_ALIGNER}" == "fastga_whole" ]; then
+    aln_suffix="_ga"
+    if [ -z "${flag_rev}" ]; then
+        script_parts="query_03_fastga_whole"
+        script_maj="synteny_01_majoir_ga"
+        script_gaps="synteny_03_get_gaps_ga"
+        script_merge="synteny_05_merge_gaps_ga"
+        name_aln_parts="FastGA of whole genomes"
+    else
+        name_aln_parts="FastGA of parts"
+    fi
+    with_level 1 pokaz_message "Aligner: FastGA, whole genomes"
+else
+    aln_suffix=""
+    with_level 1 pokaz_message "Aligner: BLAST"
+fi
 
 
 # Check Steps
-pokaz_stage "Check Steps"
+with_level 2 pokaz_stage "Check Steps"
 
 # Checkpoints used to be named after the step NUMBER; a project made by an older
 # version is brought over to the number-free layout before anything is inspected.
 migrate_legacy_step_markers "${path_log}"
+
+# msa_heuristics migration preflight. The long loci used to be aligned by MAFFT
+# (comb_07_long) and refined by comb_08; now one step (comb_07_msa_heuristics)
+# aligns them with Boundary D. Results built from the old alignments must not
+# survive, so the steps downstream of it are reset. Check before -s removes evidence.
+step_heur=15   # number of the comb_07_msa_heuristics step
+prepare_heur_upgrade() {
+    local id i f
+    local -a stale=()
+    # The log folder of the new step exists once it has started: the project is
+    # migrated already, even if a rerun with -s has removed its marker.
+    if [[ -f ${path_log}comb_07_msa_heuristics_done || -d ${path_log}comb_07_msa_heuristics ]]; then
+        return 0
+    fi
+    for id in comb_09_combine comb_10_final comb_14_trans_pan \
+              comb_{11,12,13}_extra{1,2} comb_14_trans_extra2; do
+        if [[ -f ${path_log}${id}_done.heur-reset && ! -f ${path_log}${id}_done ]]; then
+            continue
+        fi
+        if [[ -f ${path_log}${id}_done ]] || compgen -G "${path_log}${id}/*" >/dev/null; then
+            stale+=("$id")
+        fi
+    done
+    if (( ${#stale[@]} == 0 )); then
+        return 0
+    fi
+
+    # The new step aligns the sequences of comb_05 again: a completed project
+    # may already have discarded them.
+    if (( step_start == 0 || step_start >= step_heur )); then
+        for ((i=1; i<=nchr; i++)); do
+            [[ -s ${path_inter_msa}loci_large_${i}_${i}.txt ]] || continue
+            while read -r f; do
+                if [[ ! -f $f ]]; then
+                    echo "Missing sequences of the long loci for chromosome $i: $f. Restore inter_synteny or rebuild from the original inputs with -s 1 -cleanup." >&2
+                    return 1
+                fi
+            done < "${path_inter_msa}loci_large_${i}_${i}.txt"
+        done
+    fi
+    if [[ $clean != T ]] || (( step_start == 0 || step_start > step_heur )); then
+        echo "Alignments of the long loci were made by MAFFT. Restart pannagram with -s ${step_heur} -cleanup to rebuild them with msa_heuristics and the dependent results." >&2
+        return 1
+    fi
+    heur_upgrade_steps=("${stale[@]}")
+}
+
+heur_upgrade_steps=()
+prepare_heur_upgrade || exit 1
 
 # Define the log directory
 step_files=$(find "${path_log}" -maxdepth 1 -type f -name "*_done")
@@ -583,12 +714,28 @@ else
     fi 
 fi
 
+# Persist the authorized cleanup across a bounded run or interruption.
+# A stage consumes its reset flag only after clearing its own logs and outputs.
+if (( ${#heur_upgrade_steps[@]} )); then
+    for id in "${heur_upgrade_steps[@]}"; do
+        touch "${path_log}${id}_done.heur-reset"
+        rm -f "${path_log}${id}_done" "${path_log}${id}_done.single-reset"
+    done
+    # Markers of the MAFFT steps: they must not pass the check of the previous step
+    rm -f "${path_log}comb_07_long_done" "${path_log}comb_08_mafft2_done" "${path_log}comb_08_mafft2_single_done"
+fi
+# The same reset after a change of -extra_aligner
+for id in "${extra_reset_steps[@]}"; do
+    touch "${path_log}${id}_done.heur-reset"
+    rm -f "${path_log}${id}_done"
+done
+
 if [ "$step_end" -ne 100 ]; then
-    pokaz_attention "Attention: the pipeline runs until step ${step_end}";
+    with_level 1 pokaz_attention "Attention: the pipeline runs until step ${step_end}";
 fi
 
 if [ "$one_step" == "T" ]; then
-    pokaz_attention "Attention: running only one step!";
+    with_level 1 pokaz_attention "Attention: running only one step!";
     step_end=${step_start}
 fi
 
@@ -674,7 +821,7 @@ if [[ "${path_in}" != "${path_ref}" || "$nchr_ref" != "$nchr" ]]; then
         if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
             if [ "${mode_pangen}" == "${name_mode_msa}" ]; then
-                with_level 1  pokaz_attention "Reference ${ref0}"
+                with_level 2 pokaz_attention "Reference ${ref0}"
             fi
 
             # Temporary file to analyse only the reference genome from the folder
@@ -742,7 +889,11 @@ source $INSTALLED_PATH/utils/chunk_step_done.sh
 # -------------------------------------------------
 # Split query chromosomes into parts
 
-with_level 1 pokaz_stage "Step ${step_num}. Chromosomes into parts."
+if [ "${PANNAGRAM_ALIGNER}" == "fastga_whole" ] && [ -z "${flag_rev}" ]; then
+    with_level 1 pokaz_stage "Step ${step_num}. Skipped. Chromosomes into parts: not needed for FastGA of whole genomes."
+else
+    with_level 1 pokaz_stage "Step ${step_num}. Chromosomes into parts."
+fi
 
 # Logs
 step_name="step${step_num}_query_02"   # display only
@@ -765,7 +916,7 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
     # Run the step (no parts for FastGA on whole genomes)
     if [ "${PANNAGRAM_ALIGNER}" == "fastga_whole" ] && [ -z "${flag_rev}" ]; then
-        with_level 1 pokaz_message "FastGA on whole genomes: no parts."
+        with_level 2 pokaz_message "FastGA on whole genomes: no parts."
     else
     Rscript $INSTALLED_PATH/pangen/query_02_to_parts.R --path.chr ${path_chrom} \
             --path.parts ${path_parts} \
@@ -790,36 +941,7 @@ source $INSTALLED_PATH/utils/chunk_step_done.sh
 # └───────────────────────────────────────────────────────────────────────────┘
 # Blast parts on the reference genome
 
-# Aligner for the parts and the gaps steps: BLAST (default) or FastGA.
-# PANNAGRAM_ALIGNER=fastga runs the *_ga.sh twins, which write the same
-# BLAST-format tables, so everything downstream is unchanged.
-# PANNAGRAM_ALIGNER=fastga_whole: FastGA on whole genomes, no parts at all
-# (query_03_fastga_whole_ga.sh + synteny_01_majoir_ga.R).
-# Gaps are short: FastGA pays its fixed cost on each of them, so with fastga_whole
-# the gaps stay with BLAST.
-script_parts="query_03_blast_parts"
-script_maj="synteny_01_majoir"
-script_gaps="synteny_03_get_gaps"
-script_merge="synteny_05_merge_gaps"
-gaps_suffix=""
-if [ "${PANNAGRAM_ALIGNER}" == "fastga" ]; then
-    aln_suffix="_ga"
-    gaps_suffix="_ga"
-    with_level 1 pokaz_message "Aligner: FastGA"
-elif [ "${PANNAGRAM_ALIGNER}" == "fastga_whole" ]; then
-    aln_suffix="_ga"
-    if [ -z "${flag_rev}" ]; then
-        script_parts="query_03_fastga_whole"
-        script_maj="synteny_01_majoir_ga"
-        script_gaps="synteny_03_get_gaps_ga"
-        script_merge="synteny_05_merge_gaps_ga"
-    fi
-    with_level 1 pokaz_message "Aligner: FastGA, whole genomes"
-else
-    aln_suffix=""
-fi
-
-with_level 1 pokaz_stage "Step ${step_num}. BLAST parts against the reference genome."
+with_level 1 pokaz_stage "Step ${step_num}. ${name_aln_parts} against the reference genome."
 for ref0 in "${refs_all[@]}"; do
 
     # Paths
@@ -835,13 +957,13 @@ for ref0 in "${refs_all[@]}"; do
     if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
         if [ "${mode_pangen}" == "${name_mode_msa}" ]; then
-            with_level 1  pokaz_attention "Reference ${ref0}"
+            with_level 2 pokaz_attention "Reference ${ref0}"
         fi
 
         # with_level 1 pokaz_message "NOTE: if this stage takes relatively long, use -purge_repeats -s 2 to mask highly repetative regions"
 
         if [[ $option_purge_reps =~ ^[[:space:]]*$ ]]; then
-            with_level 1 pokaz_message "NOTE: if this stage takes relatively long, use -purge_repeats -s $((${step_num}-1)) to mask highly repetative regions"
+            with_level 2 pokaz_message "NOTE: if this stage takes relatively long, use -purge_repeats -s $((${step_num}-1)) to mask highly repetative regions"
         fi
     
         # ---- Clean up the output folders ----
@@ -855,7 +977,9 @@ for ref0 in "${refs_all[@]}"; do
         fi    
 
         # ---- Create a database on the reference genome ----
-        with_level 2 pokaz_message "Create BLAST databases."
+        if [ -z "${aln_suffix}" ]; then
+            with_level 2 pokaz_message "Create BLAST databases."
+        fi
 
         # Check if there are any files matching the pattern
         shopt -s nullglob
@@ -877,7 +1001,7 @@ for ref0 in "${refs_all[@]}"; do
 
         # ---- Run BLAST ----
 
-        with_level 2 pokaz_message "Run BLAST."    
+        with_level 2 pokaz_message "Run ${name_aln_parts}."
 
         # Blast parts on the reference genome
         $INSTALLED_PATH/pangen/${script_parts}${aln_suffix}.sh \
@@ -907,7 +1031,7 @@ source $INSTALLED_PATH/utils/chunk_step_done.sh
 
 # Search for the mirror universe
 if [ ! -z "${flag_rev}" ]; then
-    echo "Pannagram's Mirror mode is done."
+    with_level 1 pokaz_message "Pannagram's Mirror mode is done."
     exit
 fi
 
@@ -929,7 +1053,7 @@ for ref0 in "${refs_all[@]}"; do
     if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
         if [ "${mode_pangen}" == "${name_mode_msa}" ]; then
-            with_level 1  pokaz_attention "Reference ${ref0}"
+            with_level 2 pokaz_attention "Reference ${ref0}"
         fi
 
         # Clean up the output folders
@@ -950,7 +1074,8 @@ for ref0 in "${refs_all[@]}"; do
                 --accessions ${file_accessions} \
                 --cores ${cores} \
                 --path.log ${path_log_step} \
-                --log.level ${log_level}
+                --log.level ${log_level} \
+                --path.suspect "${path_suspect}${ref0}/"
 
         # Done
         mark_step_done
@@ -966,7 +1091,7 @@ source $INSTALLED_PATH/utils/chunk_step_done.sh
 
 # Blast of parts is not needed anymore
 if [ "$keep_inter" != "T" ]; then
-    with_level 1 pokaz_message "Removing intermediate files."
+    with_level 2 pokaz_message "Removing intermediate files."
     for ref0 in "${refs_all[@]}"; do
         remove_dir_if_exists "${path_blast}/parts/${ref0}/"
     done
@@ -977,8 +1102,7 @@ fi
 # Plotting
 
 if [ "${no_plot}" == "T" ]; then
-with_level 1 pokaz_stage "Step ${step_num}. Plotting the results."
-with_level 1 pokaz_attention "Step ${step_num} is NOT performed (-no_plot flag is set)."
+with_level 1 pokaz_stage "Step ${step_num}. Skipped. Plotting the results: -no_plot flag is set."
 else
 with_level 1 pokaz_stage "Step ${step_num}. Plotting the results."
 for ref0 in "${refs_all[@]}"; do
@@ -999,7 +1123,7 @@ for ref0 in "${refs_all[@]}"; do
     if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
         if [ "${mode_pangen}" == "${name_mode_msa}" ]; then
-            with_level 1  pokaz_attention "Reference ${ref0}"
+            with_level 2 pokaz_attention "Reference ${ref0}"
         fi
 
         # ---- Clean up the output folders ----
@@ -1038,7 +1162,7 @@ source $INSTALLED_PATH/utils/chunk_step_done.sh
 
 # ========== PRE mode stops here ==========
 if [ "${mode_pangen}" == "${name_mode_pre}" ]; then 
-    with_level 0 pokaz_message "Pannagram's PREliminary mode is done."
+    with_level 1 pokaz_message "Pannagram's PREliminary mode is done."
     exit
 fi 
 
@@ -1062,7 +1186,7 @@ for ref0 in "${refs_all[@]}"; do
     if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
         if [ "${mode_pangen}" == "${name_mode_msa}" ]; then
-            with_level 1  pokaz_attention "Reference ${ref0}"
+            with_level 2 pokaz_attention "Reference ${ref0}"
         fi
 
         # ---- Clean up the output folders ----
@@ -1097,7 +1221,7 @@ source $INSTALLED_PATH/utils/chunk_step_done.sh
 
 # Blast regions between synteny blocks
 
-with_level 1 pokaz_stage "Step ${step_num}. BLAST of gaps between syntenic matches."
+with_level 1 pokaz_stage "Step ${step_num}. ${name_aln_gaps} between syntenic matches."
 for ref0 in "${refs_all[@]}"; do  
 
     # Paths
@@ -1114,7 +1238,7 @@ for ref0 in "${refs_all[@]}"; do
     if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
         if [ "${mode_pangen}" == "${name_mode_msa}" ]; then
-            with_level 1  pokaz_attention "Reference ${ref0}"
+            with_level 2 pokaz_attention "Reference ${ref0}"
         fi
 
         # ---- Clean up the output folders ----
@@ -1165,7 +1289,7 @@ for ref0 in "${refs_all[@]}"; do
     if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
         if [ "${mode_pangen}" == "${name_mode_msa}" ]; then
-            with_level 1  pokaz_attention "Reference ${ref0}"
+            with_level 2 pokaz_attention "Reference ${ref0}"
         fi
 
         # ---- Clean up the output folders ----
@@ -1201,7 +1325,7 @@ source $INSTALLED_PATH/utils/chunk_step_done.sh
 
 # Blast of gaps and major alignments are not needed anymore
 if [ "$keep_inter" != "T" ]; then
-    with_level 1 pokaz_message "Removing intermediate files."
+    with_level 2 pokaz_message "Removing intermediate files."
     for ref0 in "${refs_all[@]}"; do
         remove_dir_if_exists "${path_blast}/gaps/${ref0}/"
         clean_dir_files "${path_alignment}${ref0}/" "*_maj.rds"
@@ -1228,7 +1352,7 @@ for ref0 in "${refs_all[@]}"; do
     if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
         if [ "${mode_pangen}" == "${name_mode_msa}" ]; then
-            with_level 1  pokaz_attention "Reference ${ref0}"
+            with_level 2 pokaz_attention "Reference ${ref0}"
         fi
 
         # ---- Clean up the output folders ----
@@ -1262,7 +1386,7 @@ source $INSTALLED_PATH/utils/chunk_step_done.sh
 
 # ====== REF mod ends here =======
 if [ "${mode_pangen}" != "${name_mode_msa}" ]; then 
-    echo "Pannagram's REFRENCE-based mode is done for reference ${ref0}."
+    with_level 1 pokaz_message "Pannagram's REFERENCE-based mode is done for reference ${ref0}."
     exit
 fi
 
@@ -1293,7 +1417,7 @@ for ((i = 1; i < ${#refs_all[@]}; i++)); do
     # Start
     if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
-        with_level 1 pokaz_attention "Combine two references: ${ref0} and ${ref1}.."  # SHOULD BE INSIDE THE LOOP
+        with_level 2 pokaz_attention "Combine two references: ${ref0} and ${ref1}.."  # SHOULD BE INSIDE THE LOOP
         
         # ---- Clean up the output folders ----
         if [ "$clean" == "T" ]; then
@@ -1469,8 +1593,9 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
     # Combine files with short and long into input files for the next steps
     for ((i=1; i<=nchr; i++)); do
 
-        ls "${path_inter_synteny}"*"short_${i}_${i}.txt" | tee "${path_inter_msa}loci_short_${i}_${i}.txt"
-        ls "${path_inter_synteny}"*"large_${i}_${i}.txt" | tee "${path_inter_msa}loci_large_${i}_${i}.txt"
+        # No files of a type is not an error: its list stays empty
+        ls "${path_inter_synteny}"*"short_${i}_${i}.txt" > "${path_inter_msa}loci_short_${i}_${i}.txt" 2>/dev/null || true
+        ls "${path_inter_synteny}"*"large_${i}_${i}.txt" > "${path_inter_msa}loci_large_${i}_${i}.txt" 2>/dev/null || true
     done
 
     # Done
@@ -1494,6 +1619,8 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
     # locus numbering is derived from the breaks, which comb_04 recomputes on
     # every run, so a rerun writes a different set of locus_*.fasta names and
     # the leftovers of the previous run would silently join the combining step.
+    # The logs are the checkpoint ledger, so they must go together with the data:
+    # keeping them would make the next run skip work whose output no longer exists.
     if [ "$clean" == "T" ]; then
         clean_dir_content "${path_log_step}"
         for ((i=1; i<=nchr; i++)); do
@@ -1540,22 +1667,24 @@ source $INSTALLED_PATH/utils/chunk_step_done.sh
 # ==============================
 # Align LONG sequences.
 # ==============================
+# One run of Boundary D (inst/msa_heuristics) per locus, no MAFFT. Its results go
+# to their own folder, large_*_heur/: the large_*_aln/ of the MAFFT runs held
+# locus_*_aligned.fasta files, which comb_09 would prefer to the new ones.
 with_level 1 pokaz_stage "Step ${step_num}. Align LONG sequences."
 
-step_name="step${step_num}_comb_07_long"   # display only
-set_step_paths "comb_07_long"
+step_name="step${step_num}_comb_07_msa_heuristics"   # display only
+set_step_paths "comb_07_msa_heuristics"
 mkdir -p ${path_log_step}
 
 if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
     # Clean up the logs AND the output folders, for the same reason as in the
-    # SHORT step above: stale locus_*.fasta files from a previous run are not
-    # overwritten and would be picked up by comb_09 as legitimate loci.
+    # SHORT step above. Without -cleanup the loci aligned before an interruption
+    # are kept: comb_07_msa_heuristics.py aligns only the missing ones.
     if [ "$clean" == "T" ]; then
         clean_dir_content "${path_log_step}"
         for ((i=1; i<=nchr; i++)); do
-            remove_dir_if_exists "${path_inter_synteny}large_${i}_${i}_aln/"
-            remove_dir_if_exists "${path_inter_synteny}large_${i}_${i}_second/"
+            remove_dir_if_exists "${path_inter_synteny}large_${i}_${i}_heur/"
         done
     fi
 
@@ -1565,8 +1694,7 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
             continue
         fi
 
-        path_inter_synteny_large="${path_inter_synteny}large_${i}_${i}_aln/"
-        path_inter_synteny_large_second="${path_inter_synteny}large_${i}_${i}_second/"
+        path_inter_synteny_large="${path_inter_synteny}large_${i}_${i}_heur/"
         mkdir -p "${path_inter_synteny_large}"
 
         path_log_step_chr="${path_log_step}chromosome_${i}/"
@@ -1581,76 +1709,22 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
         check_listed_files "${path_inter_msa}loci_large_${i}_${i}.txt" "sequence"
 
-        "${INSTALLED_PATH}/pangen/comb_07_mafft.py" \
+        if ! "${INSTALLED_PATH}/pangen/comb_07_msa_heuristics.py" \
             --inputs-list "${path_inter_msa}loci_large_${i}_${i}.txt" \
             --outdir "${path_inter_synteny_large}" \
-            --baddir ${path_inter_synteny_large_second} \
             --threads ${cores} \
-            --timeout-sec 180 \
             --uppercase \
             --strip-spaces \
-            --aligner mafft \
             --path.log "${path_log_step_chr}" \
-            --log.level ${log_level}
-
-        echo "Done" >> "$log_chromosome"
-
-    done
-
-    mark_step_done
-fi
-
-source $INSTALLED_PATH/utils/chunk_step_done.sh
-
-
-# ---- Additional MAFFT ----
-with_level 1 pokaz_stage "Step ${step_num}. Run ADDITIONAL MAFFT."
-
-# Logs
-step_name="step${step_num}_comb_08_mafft2"   # display only
-set_step_paths "comb_08_mafft2"
-mkdir -p ${path_log_step}
-
-# Start
-if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
-
-    # ---- Clean up the output folders ----
-    # This step does not own large_*_aln/ - comb_07 fills it and this step only
-    # adds the *_aligned.fasta files for the loci that were sent to _second/.
-    # So only those files are removed here, not the whole folder.
-    if   [ "$clean" == "T" ]; then
-        clean_dir_content "${path_log_step}"
-        for ((i=1; i<=nchr; i++)); do
-            clean_dir_files "${path_inter_synteny}large_${i}_${i}_aln/" "*_aligned.fasta"
-            remove_dir_if_exists "${path_inter_synteny}large_${i}_${i}_second/tmp/"
-        done
-    fi
-
-    for ((i=1; i<=nchr; i++)); do
-        echo "Chromosome ${i}"
-        path_log_step_chr="${path_log_step}chromosome_${i}/"
-        mkdir -p ${path_log_step_chr}
-
-        log_chromosome=${path_log_step}chr_${i}_large.log
-        if [ -f "$log_chromosome" ] && grep -q "^Done$" "$log_chromosome"; then
-            continue
+            --log.level ${log_level}; then
+            pokaz_error "Error: long loci of chromosome ${i} were not aligned, see ${path_log_step_chr}"
+            exit 1
         fi
 
-        path_inter_synteny_large="${path_inter_synteny}large_${i}_${i}_aln/"
-        path_inter_synteny_large_second="${path_inter_synteny}large_${i}_${i}_second/"
-
-        Rscript $INSTALLED_PATH/pangen/comb_08_mafft2.R \
-            --cores ${cores} \
-            --path.mafft.in ${path_inter_synteny_large_second} \
-            --path.mafft.out ${path_inter_synteny_large} \
-            --path.log ${path_log_step_chr} \
-            --log.level ${log_level}
-
-        rm -rf "${path_inter_synteny_large_second}tmp/"
         echo "Done" >> "$log_chromosome"
+
     done
 
-    # Done
     mark_step_done
 fi
 
@@ -1674,11 +1748,12 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
     # The log folder holds per-chromosome subdirectories, so it needs a recursive
     # removal: plain `rm -f "${path_log_step}"*` exits with 1 on them and the
     # error trap then kills the whole run right before the step starts.
-    if   [ "$clean" == "T" ]; then
+    if [[ $clean == T || -f ${step_file}.heur-reset ]]; then
         clean_dir_content "${path_log_step}"
         for ((i=1; i<=nchr; i++)); do
             remove_dir_if_exists "${path_inter_synteny}large_${i}_${i}/"
         done
+        rm -f "${step_file}.heur-reset"
     fi
 
     for ((i=1; i<=nchr; i++)); do
@@ -1688,7 +1763,7 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
             continue
         fi
 
-        path_inter_synteny_large="${path_inter_synteny}large_${i}_${i}_aln/"
+        path_inter_synteny_large="${path_inter_synteny}large_${i}_${i}_heur/"
         path_inter_synteny_large_aln="${path_inter_synteny}large_${i}_${i}/"
 
         path_log_step_chr="${path_log_step}chromosome_${i}/"
@@ -1732,12 +1807,13 @@ mkdir -p ${path_log_step}
 if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
     # ---- Clean up the output folders ----
-    if   [ "$clean" == "T" ]; then
+    if [[ $clean == T || -f ${step_file}.heur-reset ]]; then
         touch ${path_features_msa}pan_fake.h5
         touch ${path_log_step}fake.log
 
         rm -f ${path_features_msa}pan*h5
         rm -f ${path_log_step}*
+        rm -f "${step_file}.heur-reset"
     fi
 
     Rscript $INSTALLED_PATH/pangen/comb_10_final_aln.R  \
@@ -1757,7 +1833,7 @@ source $INSTALLED_PATH/utils/chunk_step_done.sh
 
 # Sequences and alignments between the synteny blocks are not needed anymore
 if [ "$keep_inter" != "T" ]; then
-    with_level 1 pokaz_message "Removing intermediate files."
+    with_level 2 pokaz_message "Removing intermediate files."
     remove_dir_if_exists "${path_inter_synteny}"
 fi
 
@@ -1798,13 +1874,90 @@ fi
 
 # source $INSTALLED_PATH/utils/chunk_step_done.sh
 
+
 # EXTRA STEPS
 if [[ "$extra_steps" == "F" ]]; then
+
+# ----------------------------------------------
+# Translocation check
+
+flag_chrom_new="F"
+if [ "$no_trans" != "T" ]; then
+
+with_level 1 pokaz_stage "Step ${step_num}. Translocation check."
+
+# Logs
+step_name="step${step_num}_comb_14_trans_pan"   # display only
+set_step_paths "comb_14_trans_pan"
+mkdir -p ${path_log_step}
+
+# Start
+if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
+
+    # ---- Clean up the output folders ----
+    if [[ $clean == T || -f ${step_file}.heur-reset ]]; then
+        touch ${path_features_msa}trans_fake.h5
+        touch ${path_log_step}fake.log
+
+        rm -f ${path_features_msa}trans_*.h5
+        rm -f ${path_log_step}*
+        rm -f "${step_file}.heur-reset"
+    fi
+
+    # Chromosomes could be removed with intermediate files: extract them again
+    flag_chrom_new="F"
+    while IFS= read -r acc || [ -n "$acc" ]; do
+        if [ ! -f "${path_chrom}${acc}_chr1.fasta" ]; then
+            flag_chrom_new="T"
+        fi
+    done < "${file_accessions}"
+
+    if [ "$flag_chrom_new" == "T" ]; then
+        with_level 2 pokaz_message "Chromosomes are not found, they are extracted again."
+        mkdir -p ${path_chrom}
+        bash $INSTALLED_PATH/pangen/query_01_to_chr.sh --path.in ${path_in} --path.out ${path_chrom} \
+                --cores ${cores}  \
+                --n.chr ${nchr}  \
+                --accessions ${file_accessions} \
+                --path.log ${path_log_step} \
+                --log.level ${log_level} \
+                --f.chr.anal ${flag_chr_anal}
+    fi
+
+    Rscript $INSTALLED_PATH/pangen/comb_14_trans_check.R  \
+            --cores ${cores} \
+            --path.cons ${path_features_msa} \
+            --path.chromosomes ${path_chrom} \
+            --path.suspect ${path_suspect} \
+            --path.work "${path_inter}trans/" \
+            --path.out ${path_features} \
+            --path.log ${path_log_step} \
+            --log.level ${log_level} \
+            --aln.type.in 'pan'
+
+    # Done
+    mark_step_done
+fi
+
+source $INSTALLED_PATH/utils/chunk_step_done.sh
+
+# BLAST results are not needed anymore
+if [ "$keep_inter" != "T" ]; then
+    with_level 2 pokaz_message "Removing intermediate files."
+    remove_dir_if_exists "${path_inter}trans/"
+    if [ "$flag_chrom_new" == "T" ]; then
+        rm -f ${path_chrom}*fasta
+        rm -f ${path_chrom}*txt
+    fi
+fi
+
+fi
+
     with_level 1 pokaz_message "Script completed successfully"
     exit 0
 fi
 
-pokaz_attention "Extra steps are running.."
+with_level 2 pokaz_attention "Extra steps are running.."
 
 # Get sequences of extra long fragments - 1
 
@@ -1824,14 +1977,15 @@ mkdir -p ${path_log_step}
 if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
     # ---- Clean up the output folders ----
-    if   [ "$clean" == "T" ]; then 
+    if [[ $clean == T || -f ${step_file}.heur-reset ]]; then
         touch ${path_extra_long}fake
         touch ${path_log_step}fake.log
 
         clean_dir_content "${path_extra_long}"
         # find ${path_extra_long} -exec rm -rf {} +
         rm -f ${path_log_step}*
-    fi  
+        rm -f "${step_file}.heur-reset"
+    fi
 
     Rscript $INSTALLED_PATH/pangen/comb_11_extra_seqs2.R  \
             --cores ${cores} \
@@ -1861,7 +2015,7 @@ mkdir -p ${path_log_step}
 if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
     # ---- Clean up the output folders ----
-    if   [ "$clean" == "T" ]; then 
+    if [[ $clean == T || -f ${step_file}.heur-reset ]]; then
         touch ${path_extra_long}fake_out.RData
         touch ${path_extra_long}fake_len.RData
         touch ${path_log_step}fake.log
@@ -1869,7 +2023,8 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
         clean_dir_files "${path_extra_long}" "*out.RData"
         clean_dir_files "${path_extra_long}" "*len.RData"
         rm -f ${path_log_step}*
-    fi  
+        rm -f "${step_file}.heur-reset"
+    fi
 
     Rscript $INSTALLED_PATH/pangen/comb_12_extra_seqs_aln.R  \
             --cores ${cores} \
@@ -1878,7 +2033,8 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
             --path.cons ${path_features_msa} \
             --path.log ${path_log_step} \
             --log.level ${log_level} \
-            --aln.type.in 'pan'
+            --aln.type.in 'pan' \
+            --extra.aligner ${extra_aligner}
 
     # Done
     mark_step_done
@@ -1899,13 +2055,14 @@ mkdir -p ${path_log_step}
 if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
     # ---- Clean up the output folders ----
-    if   [ "$clean" == "T" ]; then 
+    if [[ $clean == T || -f ${step_file}.heur-reset ]]; then
         touch ${path_features_msa}extra1_out.h5
         touch ${path_log_step}fake.log
 
         clean_dir_files "${path_features_msa}" "extra1*.h5"
         rm -f ${path_log_step}*
-    fi  
+        rm -f "${step_file}.heur-reset"
+    fi
 
     Rscript $INSTALLED_PATH/pangen/comb_13_fill_aln.R  \
             --cores ${cores} \
@@ -1937,14 +2094,15 @@ mkdir -p ${path_log_step}
 if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
     # ---- Clean up the output folders ----
-    if   [ "$clean" == "T" ]; then 
+    if [[ $clean == T || -f ${step_file}.heur-reset ]]; then
         touch ${path_extra_long2}fake
         touch ${path_log_step}fake.log
 
         clean_dir_content "${path_extra_long2}"
         # find ${path_extra_long2} -exec rm -rf {} +
         rm -f ${path_log_step}*
-    fi  
+        rm -f "${step_file}.heur-reset"
+    fi
 
     Rscript $INSTALLED_PATH/pangen/comb_11_extra_seqs2.R  \
             --cores ${cores} \
@@ -1978,7 +2136,7 @@ mkdir -p ${path_log_step}
 if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
     # ---- Clean up the output folders ----
-    if   [ "$clean" == "T" ]; then 
+    if [[ $clean == T || -f ${step_file}.heur-reset ]]; then
         touch ${path_extra_long2}fake_out.RData
         touch ${path_extra_long2}fake_len.RData
         touch ${path_log_step}fake.log
@@ -1986,7 +2144,8 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
         clean_dir_files "${path_extra_long2}" "*out.RData"
         clean_dir_files "${path_extra_long2}" "*len.RData"
         rm -f ${path_log_step}*
-    fi  
+        rm -f "${step_file}.heur-reset"
+    fi
 
     Rscript $INSTALLED_PATH/pangen/comb_12_extra_seqs_aln.R  \
             --cores ${cores} \
@@ -1995,7 +2154,8 @@ if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
             --path.cons ${path_features_msa} \
             --path.log ${path_log_step} \
             --log.level ${log_level} \
-            --aln.type.in 'extra1'
+            --aln.type.in 'extra1' \
+            --extra.aligner ${extra_aligner}
 
     # Done
     mark_step_done
@@ -2018,13 +2178,14 @@ mkdir -p ${path_log_step}
 if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
 
     # ---- Clean up the output folders ----
-    if   [ "$clean" == "T" ]; then 
+    if [[ $clean == T || -f ${step_file}.heur-reset ]]; then
         touch ${path_features_msa}extra2_out.h5
         touch ${path_log_step}fake.log
 
         clean_dir_files "${path_features_msa}" "extra2*.h5"
         rm -f ${path_log_step}*
-    fi  
+        rm -f "${step_file}.heur-reset"
+    fi
 
     Rscript $INSTALLED_PATH/pangen/comb_13_fill_aln.R  \
             --cores ${cores} \
@@ -2063,5 +2224,79 @@ source $INSTALLED_PATH/utils/chunk_step_done.sh
 
 # source $INSTALLED_PATH/utils/chunk_step_done.sh
 
+
+# ----------------------------------------------
+# Translocation check - 2
+
+if [ "$no_trans" != "T" ]; then
+
+with_level 1 pokaz_stage "Step ${step_num}. Translocation check - 2."
+
+# Logs
+step_name="step${step_num}_comb_14_trans_extra2"   # display only
+set_step_paths "comb_14_trans_extra2"
+mkdir -p ${path_log_step}
+
+# Start
+if [ "${step_num}" -ge "${step_start}" ] || [ ! -f ${step_file} ]; then
+
+    # ---- Clean up the output folders ----
+    if [[ $clean == T || -f ${step_file}.heur-reset ]]; then
+        touch ${path_features_msa}trans_fake.h5
+        touch ${path_log_step}fake.log
+
+        rm -f ${path_features_msa}trans_*.h5
+        rm -f ${path_log_step}*
+        rm -f "${step_file}.heur-reset"
+    fi
+
+    # Chromosomes could be removed with intermediate files: extract them again
+    flag_chrom_new="F"
+    while IFS= read -r acc || [ -n "$acc" ]; do
+        if [ ! -f "${path_chrom}${acc}_chr1.fasta" ]; then
+            flag_chrom_new="T"
+        fi
+    done < "${file_accessions}"
+
+    if [ "$flag_chrom_new" == "T" ]; then
+        with_level 2 pokaz_message "Chromosomes are not found, they are extracted again."
+        mkdir -p ${path_chrom}
+        bash $INSTALLED_PATH/pangen/query_01_to_chr.sh --path.in ${path_in} --path.out ${path_chrom} \
+                --cores ${cores}  \
+                --n.chr ${nchr}  \
+                --accessions ${file_accessions} \
+                --path.log ${path_log_step} \
+                --log.level ${log_level} \
+                --f.chr.anal ${flag_chr_anal}
+    fi
+
+    Rscript $INSTALLED_PATH/pangen/comb_14_trans_check.R  \
+            --cores ${cores} \
+            --path.cons ${path_features_msa} \
+            --path.chromosomes ${path_chrom} \
+            --path.suspect ${path_suspect} \
+            --path.work "${path_inter}trans/" \
+            --path.out ${path_features} \
+            --path.log ${path_log_step} \
+            --log.level ${log_level} \
+            --aln.type.in 'extra2'
+
+    # Done
+    mark_step_done
+fi
+
+source $INSTALLED_PATH/utils/chunk_step_done.sh
+
+# BLAST results are not needed anymore
+if [ "$keep_inter" != "T" ]; then
+    with_level 2 pokaz_message "Removing intermediate files."
+    remove_dir_if_exists "${path_inter}trans/"
+    if [ "$flag_chrom_new" == "T" ]; then
+        rm -f ${path_chrom}*fasta
+        rm -f ${path_chrom}*txt
+    fi
+fi
+
+fi
 
 with_level 1 pokaz_message "Script completed successfully"

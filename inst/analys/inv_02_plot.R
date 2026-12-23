@@ -25,7 +25,8 @@ option_list = list(
   make_option("--path.inv", type = "character", default = NULL, help = "Path to the dir with the table of inversions"),
   make_option("--path.figures", type = "character", default = "", help = "Path to folder with figures"),
   make_option("--cores", type = "integer", default = 1, help = "number of cores to use for parallel processing"),
-  make_option("--path.log", type = "character", default = NULL, help = "Path for log files")
+  make_option("--path.log", type = "character", default = NULL, help = "Path for log files"),
+  make_option("--log.level", type = "character", default = NULL, help = "Level of log to be shown on the screen")
 );
 
 opt_parser = OptionParser(option_list=option_list);
@@ -49,7 +50,7 @@ path.figures <- opt$path.figures
 if(!dir.exists(path.figures)) stop(paste0('Folder for figures does not exist: ', path.figures))
 
 num.cores <- opt$cores
-pokaz('Number of cores', num.cores)
+pokaz('Number of cores', num.cores, file=file.log.main, echo=echo.main)
 
 aln.type <- if(!is.null(opt$aln.type)) opt$aln.type else aln.type.msa
 
@@ -68,7 +69,7 @@ if(!file.exists(file.blocks)) stop(paste0('No synteny blocks (run -blocks): ', f
 
 inv = read.table(file.inv, header = TRUE, sep = '\t', comment.char = '#', check.names = FALSE, stringsAsFactors = FALSE)
 chrs = sort(unique(inv$chr))
-pokaz('Chromosomes with inversions:', length(chrs))
+pokaz('Chromosomes with inversions:', length(chrs), file=file.log.main, echo=echo.main)
 
 myCluster <- parallel::makeCluster(num.cores, type = "PSOCK")
 doParallel::registerDoParallel(myCluster)
@@ -83,4 +84,4 @@ res = foreach(i.chr = chrs, .packages = c("ggplot2", "pannagram"), .combine = c)
 }
 parallel::stopCluster(myCluster)
 
-pokaz('Pictures:', length(res), 'saved to', path.figures)
+pokaz('Pictures:', length(res), 'saved to', path.figures, file=file.log.main, echo=echo.main)
