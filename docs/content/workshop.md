@@ -1,311 +1,147 @@
 # Workshop
 
-## 0. Get pannagram
+The workshop goes through the whole analysis: from downloading genomes to working with the alignment in R.  
+Pannagram should be installed, see [Install & verify](#/home_install).
 
-### Clone github repo
-```
-git clone https://github.com/iganna/pannagram.git
-cd pannagram
-```
+## 1. Download genomes
 
-### Install the environment
-1. Platform-independent dependencies are given in `pannagram.yml`. To create the working environment, run one of the following commands depending on which tool you have installed:
-    ```shell
-    conda env create -f pannagram.yml
-    conda activate pannagram
-    ```
+Specify the working directory and other paths:
+```bash
+PATH_BASE="<absolute path>/"
 
-2. Then run script, which installs **pannagram** as an R package and generates docstrings:
-    ```shell
-    ./user.sh
-    ```
-
-## 1. Download genomes 
-### Setup paths
-
-Specify the absolute path to working directory:
-```shell
-PATH_BASE="<enter absolute path>/"
-```
-
-Specify other directories:
-```shell
-PATH_TOOLS="${PATH_BASE}"
 PATH_GENOMES="${PATH_BASE}genomes/"
 PATH_PROJECT="${PATH_BASE}alignment/"
+FILE_ACCESSIONS="${PATH_BASE}accessions.txt"
 mkdir -p ${PATH_GENOMES}
-
-FILE_IDS="${PATH_GENOMES}ids.txt"
 ```
 
-### Create the files with IDs
-```shell
-nano ${FILE_IDS}
-```
+Create the file `${FILE_ACCESSIONS}` with GenBank IDs, one per line. A list for *E. coli* is in [Test dataset](#/home_input_data/test-dataset).
 
-### Download poputils
-```shell
-cd ${PATH_TOOLS}
-git clone https://github.com/iganna/poputils.git
-```
-
-### Download genomes
-```shell
-cd ${PATH_TOOLS}poputils/genomes
-./genbank_download_list.sh -f ${FILE_IDS} -p ${PATH_GENOMES}
-
-ls -l ${PATH_GENOMES}*fasta
-```
-
-## 2. Perform the alignment in all modes
-### Preliminary mode
-
-Specify the reference genome (one id from `FILE_IDS`):
-```shell
-REF_NAME=""
-```
-
-Run the Pannagram:
-```shell
-pannagram -path_genomes ${PATH_GENOMES} -path_project ${PATH_PROJECT} -ref ${REF_NAME} -pre -cores 8
-```
-
-Check the visualisation:
-```
-cd ${PATH_PROJECT}plots/synteny_pairwise/${REF_NAME}
-```
-
-
-### Reference-free mode
-
-Remove the preliminary run:
-```shell
+Download the genomes:
+```bash
 cd ${PATH_BASE}
-mv ${PATH_PROJECT} $(basename "$PATH_PROJECT")_pre
-# rm -r ${PATH_PROJECT}
+git clone https://github.com/iganna/poputils.git
+cd poputils/genomes
+./genbank_download_list.sh -f ${FILE_ACCESSIONS} -p ${PATH_GENOMES}
 ```
 
-Run the Pannagram:
-```
-pannagram -path_genomes ${PATH_GENOMES} -path_project ${PATH_PROJECT} -cores 8 -nchr 1
+## 2. Check the genomes in the preliminary mode
+
+Choose a reference genome (one ID from `${FILE_ACCESSIONS}`), and run the preliminary alignment in a separate project:
+```bash
+REF_NAME="<reference genome>"
+
+pannagram -pre \
+          -path_genomes ${PATH_GENOMES} \
+          -path_project ${PATH_BASE}alignment_pre/ \
+          -ref ${REF_NAME} \
+          -cores 8
 ```
 
-Check the visualisation:
-```shell
-cd ${PATH_PROJECT}plots/synteny_pairwise/${REF_NAME}
+Look at the dot plots in `${PATH_BASE}alignment_pre/plots/synteny_ref/${REF_NAME}/`: chromosomes of the genomes should correspond to each other.
+
+## 3. Build the reference-free alignment
+
+Check that the first sequence in each assembly is the chromosome you want to align. Bacterial assemblies may contain plasmids, so only the first sequence of every genome is used (`-nchr 1`):
+```bash
+pannagram -path_genomes ${PATH_GENOMES} \
+          -path_project ${PATH_PROJECT} \
+          -nchr 1 \
+          -cores 8
 ```
 
-## 3. Get all features: synteny blocks, SNPs, SVs and SV-graph
+## 4. Extract features
 
-Run the features script:
-```
-features -path_project ${PATH_PROJECT} -synteny -consensus -snp -sv -sv_families
+```bash
+features -path_project ${PATH_PROJECT} \
+         -synteny -consensus -snp \
+         -sv -sv_families -plot_families \
+         -cores 8
 ```
 
-Locations of some important result files:
-```sh
-workshop/alignment
+The main results:
+```
+alignment/
 ├── features/
 │   ├── alignments/
 │   │   └── pan_1_1.h5
 │   ├── consensus/
-│   │   ├── seq_1_1.h5
-│   │   └── seq_cons_1.fasta
+│   │   └── seq_cons_1_1.fasta
 │   ├── snp/
-│   │   ├── snps_1_1_GCA_000005845.2.vcf
-│   │   ├── snps_1_1_pangen.txt
 │   │   └── snps_1_1_pangen.vcf
 │   └── sv/
 │       ├── gff/
-│       ├── edges_families.txt
 │       ├── seq_sv_large.fasta
-│       ├── seq_sv_short.fasta
-│       ├── sv_pangen_beg.rds
-│       ├── sv_pangen_end.rds
 │       ├── sv_pangen_pos.rds
-│       └── sv_families.txt
+│       └── sv_families_85_85.txt
 └── plots/
     ├── sv/
-    │   ├── graph_09_families_colored.png
-    │   ├── graph_10_families_labeled.png
-    │   ├── sv_chr_minlen15_pangen.pdf
-    │   ├── sv_freq_hist_length_minlen15_abs.pdf
-    │   ├── sv_freq_hist_length_minlen15_norm.pdf
-    │   ├── sv_freq_hist.pdf
-    │   └── sv_pie_chart.pdf
-    ├── synteny_ref/
+    │   ├── graph_*_families_colored.png
+    │   ├── graph_*_families_labeled.png
+    │   └── sv_*.pdf
     └── synteny_pan/
-        └── fig_synteny_chr1.pdf
+        └── synteny_pan_1_1.pdf
 ```
 
-<!-- Correspondence plot is here:
-```
-TODO
-``` -->
+All files are described in [Output files](#/home_output_data).
 
-## 4. Analyze-Visualize
+## 5. Work with the alignment in R
 
-Before entering R session manually copy to clipboard the current value from `PATH_PROJECT` variable from your terminal:
-
-```shell
-echo $PATH_PROJECT
-```
-
-### Open R/RStudio and prepare the workspace:
-
+Open R in the same environment and set the paths:
 ```R
 library(pannagram)
 
-path.project <- "<paste the path here>"
-path.analysis <- file.path(path.project, 'analysis/')
-if (!file.exists(path.analysis)) dir.create(path.analysis)
+path.project <- "<path to the project>"
+path.analysis <- file.path(path.project, "analysis/")
+dir.create(path.analysis, showWarnings = FALSE)
 ```
 
-### Cut out a part of the alignment
-
-Specify accession, chromosome number and an arbitrary window:
-```R
-acc <- "<put your accession id here>"
-i.chr <- 1
-window.beg <- 1000
-window.end <- window.beg + 500
-```
-
-Cut the specified window from the Multiple Genome Alignment:
-```R
-aln.seq <- cutAln(path.proj=path.project,
-                  i.chr=i.chr,
-                  p.beg=window.beg,
-                  p.end=window.end,
-                  acc=acc)
-```
-
-Visualize alignment in the window:
+### Extract a region
 
 ```R
+aln.seq <- getRegion(path.proj = path.project,
+                     i.chr = 1,
+                     acc = "<genome name>",
+                     p.beg = 1000,
+                     p.end = 1500)
+
 p.nucl <- msaplot(aln.seq)
 p.diff <- msadiff(aln.seq)
 
-savePDF(p.nucl,
-        path=path.analysis,
-        name="msa_nucl",
-        width=7,
-        height=5)
-savePDF(p.diff,
-        path=path.analysis,
-        name="msa_diff",
-        width=7,
-        height=5)
+savePDF(p.nucl, path = path.analysis, name = "msa_nucl", width = 7, height = 5)
+savePDF(p.diff, path = path.analysis, name = "msa_diff", width = 7, height = 5)
+
+writeFasta(mx2aln(aln.seq), file.path(path.analysis, "msa_region.fasta"))
 ```
 
-Save your window into FASTA format:
+### Transfer an annotation to another genome
+
+This optional step requires a GFF annotation for the source genome. See [coordinate conversion and liftover](#/library_liftover). Chromosome names in the annotation should end with `_Chr<number>`:
 ```R
-sequences <- mx2aln(aln.seq)
-writeFasta(sequences, file.path(path.analysis, "msa_window.fasta"))
-```
+gff1 <- read.table("<annotation.gff>", sep = "\t", quote = "", comment.char = "#")
 
-### gff2gff
+# Annotations from NCBI: keep the main chromosome and rename it
+gff1 <- gff1[gff1$V1 == gff1$V1[1], ]
+gff1$V1 <- paste0(gff1$V1, "_Chr1")
 
-```R
-file.gff1 <- "<your GFF file>"
-acc1 <- "<set accession 1>"
-acc2 <- "<set accession 2>"
-
-gff1 <- read.table(file = file.gff1,
-                   sep      = "\t",
-                   quote    = "",
-                   comment.char = "#",
-                   header   = FALSE,
-                   stringsAsFactors = FALSE,
-                   fill     = TRUE )
-gff1 <- gff1[gff1$V1 == gff1$V1[1],]
-gff1$V1 <- paste0(gff1$V1, "Chr1")
-
-gff2 <- gff2gff(path.project, 
-                acc1 = acc1,
-                acc2 = acc2,
+gff2 <- gff2gff(path.proj = path.project,
+                acc1 = "<genome with the annotation>",
+                acc2 = "<another genome>",
                 gff1 = gff1,
-                n.chr = 1,
-                exact.match = F,
-                s.chr = 'Chr')
+                exact.match = FALSE)
 
-writeGFF(gff2, file.path(path.analysis, "gff2.gff"))
+writeGFF(gff2, file.path(path.analysis, "annotation_genome2.gff"))
 ```
 
-## 5. Simsearch
+## 6. Search for SVs in genomes
 
-### Against the folder with genomes
+Return to the shell where you set the paths in step 1. This step uses [simsearch](#/simsearch).
 
-```shell
-simsearch \
-    -in_seq "${PATH_PROJECT}/features/sv/seq_sv_large.fasta" \
-    -on_path ${PATH_GENOMES} \
-    -out "${PATH_BASE}/simsearch"
-cd "${PATH_BASE}/simsearch"
-ls -lrt
-less -S simsearch.total_cnt_85_0.85.txt
+```bash
+simsearch -in_seq ${PATH_PROJECT}features/sv/seq_sv_large.fasta \
+          -on_path ${PATH_GENOMES} \
+          -out ${PATH_BASE}simsearch/ \
+          -cores 8
 ```
 
-### Against the set of sequences
-
-```shell
-simsearch \
-    -in_seq "${PATH_PROJECT}/features/sv/seq_sv_large.fasta" \
-    -on_seq '<file_with_sequences>' \
-    -out "${PATH_BASE}/simsearch"
-```
-
-
-## 6. Find new Mobile elements
-
-👻 Separate Workshop, I guess
-
-<!-- 
-### Components of similar SVs
-
-Specify:
-```
-path.sv <- ''
-```
-
-```
-res.cover.file = 'seq_sv_big_on_sv_cover.rds'
-res.nest = readRDS(paste(path.sv, res.cover.file, sep = ''))
-g.content = getGraphFromBlast(res.nest = res.nest, sim.cutoff = sim.cutoff, collapse = F)
-g.comp <- getGraphComponents(g.content$edges)
-```
- -->
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+The number of copies of every SV in every genome is in `${PATH_BASE}simsearch/total_counts_85_85.txt`.

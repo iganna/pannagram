@@ -1,50 +1,57 @@
-# Extra parameters for Alignment
+# Extra Parameters for Alignment
 
-### Number of chromosomes
+## Genomes
 
-If the maximum number of chromosomes is not specified, the program scans genomes in `PATH_GENOMES` to determine it automatically.  
-If all query genomes have the same number of chromosomes, this value is used as `N`.  
-Otherwise, an error will be raised.
-If genomes contain different numbers of chromosomes, specify it manually using `-nchr N`.
-
-In **reference-based** alignment modes, you can set a separate number of chromosomes for reference genomes using `-nchr_ref M`.  
-In this case, output file names will include all combinations of the form `N_M`.
-All reference genomes must have the same number of chromosomes (`M`), and all query genomes too (`N`).  
-
-## Reference Genome Location
-
-All query genomes to be aligned must be located in the `PATH_GENOMES` folder.  
-However, reference genomes might be stored in a different folder, `PATH_REF`.  
-In that case, the argument `-path_ref ${PATH_REF}` should be provided.
+- `-accessions <FILE_ACCESSIONS>` – align only the genomes listed in the file, one name per line.
+- `-path_ref ${PATH_REF}` – folder with the reference genomes, if they are not in `PATH_GENOMES`.
 
 > ⚠️ **Warning:**  
 > All reference genomes must be located **either** in `PATH_GENOMES` **or** in `PATH_REF`,  
 > but **not in both** simultaneously.
 
-## Select Genomes for Alignment
+## Number of chromosomes
 
-If you want to analyze only a subset of genomes, you can provide a text file containing the desired genome names (one per line): `-accessions <FILE_ACCESSIONS>`.
+In reference-based and reference-free modes, by default the number of chromosomes is determined from the genome files, and it must be the same in all genomes.  
+Otherwise, set it manually:
 
-## Chromosome-to-Chromosome Combinations
+- `-nchr N` – use the first `N` sequences of every genome file.
+- `-nchr_ref M` – number of chromosomes in the reference genomes, if it differs from `N`. It is used together with `-nchr`, in the preliminary and reference-based modes only.
 
-There are two flags for comparing chromosomes between each other:
+## Chromosome-to-chromosome combinations
 
-- `-one2one` — when all chromosomes in all genomes are sorted in the same order and should be aligned one-to-one.  
-- `-all2all` — when all chromosomes should be compared with each other.
+- `-one2one` – chromosomes are in the same order in all genomes and are aligned one-to-one.  
+- `-all2all` – every chromosome is compared with every other one.
+- `-combinations <FILE_COMB>` – only the pairs listed in the file. It has two columns without a header: chromosome numbers of the query genome and of the reference genome.
 
-**Preliminary alignment mode** uses the `-all2all` flag by default, as this mode is needed to check the quality of genomes. The `-one2one` flag is also allowed.  
-**Reference-based alignment mode** uses the `-one2one` flag by default. The `-all2all` flag is also allowed.  
-**Reference-free alignment mode** uses the `-one2one` flag by default. The `-all2all` flag is **not allowed**.
+| Mode | Default | Alternative |
+|---|---|---|
+| Preliminary | `-all2all` | `-one2one` |
+| Reference-based | `-one2one` | `-all2all` |
+| Reference-free | `-one2one` | not allowed |
 
-## Provide Combinations of chromosomes
+## Aligner
 
+- `-fastga` – FastGA on whole genomes (default).
+- `-blast` – BLAST of chromosome fragments.
 
-If you want to consider only specific combinations of chromosomes, you can provide them in a separate file with parameter `-combinations <FILE_COMB>`.
+A project keeps the aligner it was started with. To change the aligner, use another `PATH_PROJECT`.
 
-The file should contain **two columns**:
+## Similarity and search
 
-- First column: Chromosome number of the query genome  
-- Second column: Chromosome number of the reference genome
+| Option | Default | Meaning |
+|---|---|---|
+| `-p_ident` | 85 | Identity threshold, % |
+| `-p_ident_gap` | 85 | Identity threshold in the gaps between syntenic blocks, % |
+| `-word_size_gap` | 15 | BLAST word size in the gaps |
+| `-max_len_gap` | 25000 | Maximal length of a gap aligned with MAFFT |
+| `-part_len` | 1000 | Length of chromosome fragments, only with `-blast` |
+| `-word_size` | 28 | BLAST word size for the fragments, only with `-blast` |
+| `-include_repeats` | off | Keep repeats, which are filtered out by default |
 
+## Steps
 
-
+- `-extra` – additional steps that refine the long unaligned regions of the reference-free alignment.
+- `-extra_aligner D|Dplus` – aligner for the long fragments: one pass (`D`, default) or with an additional refinement (`Dplus`).
+- `-no_trans` – skip the translocation check.
+- `-no_plot` – skip the pairwise synteny plots.
+- `-keep_inter` – keep intermediate files, which are removed by default.

@@ -1,20 +1,15 @@
-# Handy Functions
+# FASTA, sequence conversion and plotting helpers
 
 The Pannagram R library provides basic tools for working with biological sequences.  
-It helps you analyze, transform, and visualize sequences in an easy and convenient way.  
-It works with plain strings and character vectors, offering a lightweight alternative to specialized containers like Biostrings,   
-which can be powerful but may feel overly complex for basic tasks.
+Sequences are plain strings or character vectors, no special containers are needed.
 
-
-With the successful installation of the Pannagram environment, the Pannagram R library becomes available.  
-From within this environment, load the library in R/RStudio by running:
+The library is installed together with the Pannagram environment. To load it in R/RStudio, run:
 
 ```r
 library(pannagram)
 ```
 
-Here we provide a quick start guide to the functions.
-For detailed information about function parameters, run `<function_name> -h`.
+For the parameters of a function, run `?function_name`.
 
 ## Read and Write FASTA
 
@@ -39,28 +34,29 @@ writeFasta(seqs, "output_sequences.fasta")
 
 ## Nucleotide Content
 
-### `ntplot`() 
+### `ntplot()`
 
 Plots nucleotide density across sliding windows:
-```
+```R
+s <- seqs[1]
 ntplot(s)
 ```
 
 <div style="width: 40%;">
 <p align="left">
-  <img src="images/ntplot.png" style="width:100%; object-fit:cover;"/>
+  <img src="images/ntplot.png" alt="Nucleotide content along sequences" style="width:100%; object-fit:cover;"/>
 </p>
 </div>
 
 
 You can also plot separate densities for each nucleotide:
 ```
-ntplot(seq, nt.separate = T)
+ntplot(s, nt.separate = T)
 ```
 
 <div style="width: 40%;">
 <p align="left">
-  <img src="images/ntplot_separate.png" style="width:100%; object-fit:cover;"/>
+  <img src="images/ntplot_separate.png" alt="Separate nucleotide content plots" style="width:100%; object-fit:cover;"/>
 </p>
 </div>
 
@@ -141,6 +137,7 @@ savePNG(p, path = "folder_with_figures", name = "dotplot", width = 6, height = 4
 ## Sequence and Alignment Conversion Functions
 
 ### `revCompl()`
+Get the reverse complement of a sequence.
 ```
 seq <- "ATGCRY"
 
@@ -226,6 +223,7 @@ pos
 ```
 
 ### `mx2pos()`
+The same as `aln2pos()`, but for an alignment matrix.
 ```R
 # Example
 mx
@@ -241,8 +239,4 @@ pos
 # s2    1    0    2    3    4
 ```
 
-
-
-
-
-
+[R library overview](#/library) · [R function index](#/library/functions)

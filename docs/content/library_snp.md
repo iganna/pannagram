@@ -1,7 +1,7 @@
 # SNP Calling
 
 The function `getSNPs()` calls SNPs from the pangenome alignment, the same way as `features -snp`.  
-It requires consensus sequences produced by `features -seq`.
+It requires [consensus files](#/features_summary) produced by `features -consensus` for the chosen alignment. For the synteny example, prepare them with `features -path_project ${PATH_PROJECT} -aln_type synteny -consensus`.
 
 ```R
 library(pannagram)
@@ -30,3 +30,5 @@ Parameters:
 
 Output `VCF` files, one per chromosome, are saved to `${PATH_PROJECT}/features/snp/`:  
 `snps_*_pangen.vcf` or `snps_*_<acc>.vcf` (prefix `invariant_` or `all_` for other `positions`).
+
+[R library overview](#/library) · [R function index](#/library/functions)

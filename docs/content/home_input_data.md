@@ -1,7 +1,12 @@
 # Input Data
 
 The input data for **Pannagram** is a folder containing files with whole-genome assemblies at the chromosomal level.  
-All genome files must be placed in a single folder.  
+Use at least two assemblies. Place the genome files in a single folder.
+
+For the default [reference-free alignment](#/alignment_modes/reference-free), corresponding chromosomes must be in the same order. If the number of sequences differs, check [chromosome selection](#/alignment_options/number-of-chromosomes) before running. The [preliminary check](#/alignment_modes/preliminary) helps you compare chromosome order.
+
+[Download genomes](#/home_input_data/download) · [Test dataset](#/home_input_data/test-dataset) · [Choose a mode](#/alignment)
+
 The following file extensions are supported: `(.fasta, .fna, .fa, .fas)`.  
 This folder will be used as the input parameter for Pannagram.
 
@@ -12,12 +17,12 @@ To simplify post-analysis steps, avoid using overly complex or lengthy file name
 ### Using Reference Genomes  
 
 If you plan to use Pannagram in **preliminary** or **reference-based** mode, you need to specify the name of the reference genome.  
-Although we recommend storing the reference genome file in the same folder as the other genome assemblies, the reference genome can be located separately.
+Although we recommend storing the reference genome file in the same folder as the other genome assemblies, the reference genome can be located separately (option `-path_ref`).
 
 ### Selecting Specific Genomes  
 
 If you do **not** want to use all genomes from the folder, provide a text file listing only the desired ones.
-Each line must contain a single accession, with no spaces or separators.
+Each line must contain a single accession, with no spaces or separators, and the file is passed with the option `-accessions`.
 
 An example of such a file could be named `accessions.txt`:
 ```
@@ -29,6 +34,8 @@ GCA_042189615.1
 ## Quick Download and Create a Dataset from NCBI
 
 If you don't already have a folder with genomes, you can quickly create a dataset by downloading genomes directly from NCBI.
+
+For a worked example, use the [test dataset](#/home_input_data/test-dataset) and follow the [workshop](#/workshop).
 
 ### 0. Prepare Accessions List
 
@@ -102,6 +109,6 @@ For example, when the goal is to work with Structural Variants (SVs) to analyse 
 
 1. Keep only the longest scaffolds from your assemblies.  
 2. Run Pannagram in **preliminary mode**, using a genome with a chromosomal-level assembly as the reference.  
-3. Execute the **Chromotools** module of Pannagram to generate chimeric chromosomes for all genomes.  
+3. Execute the [Chromotools](#/chromotools) module of Pannagram to generate chimeric chromosomes for all genomes.  
 
 By following these steps, you can prepare chimeric genomes at the chromosomal level for comprehensive analysis with Pannagram.

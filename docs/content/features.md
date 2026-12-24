@@ -1,28 +1,71 @@
 # Extract Features from Alignments
 
-After running the `pannagram` alignment pipeline, you can extract useful features from your data.  
-The features must be executed in a specific order — not all can be run independently.
+After running the `pannagram` alignment pipeline, the `features` command extracts features from the alignment.  
+You can request several steps in one command. Include the required steps unless their outputs are already available.
 
-The figure below shows these dependencies:
-<div style="width: 40%;">
-<p align="left">
-  <img src="images/features_scheme.png" style="width:100%; object-fit:cover;"/>
-</p>
-</div>
+## Choose a result
 
-Extractable features are organized into four main groups, each depending on the previous steps:
+For a completed [reference-free alignment](#/alignment_modes/reference-free), add the options below to `features -path_project "${PATH_PROJECT}"`. Paths are relative to the project.
 
-**`I`. Alignment Summary.** These include identifying pangenome synteny and generating consensus sequences, which serve as the foundation for all subsequent analyses.
+| Result | Options starting from the alignment | Example output |
+|---|---|---|
+| [Synteny](#/features_summary) | `-synteny` | `plots/synteny_pan/` |
+| [Consensus](#/features_summary) | `-consensus` | `features/consensus/seq_*.h5` |
+| [Pangenome graph](#/features_summary/gfa) | `-gfa` | `features/gfa/pangen.gfa` |
+| [SNPs and consensus FASTA](#/features_snp) | `-seq_snp` | `features/snp/snps_*_pangen.vcf` |
+| [SNPs and diversity](#/features_snp) | `-consensus -snp -snp_pi` | `features/snp/*sites.pi` |
+| [Structural variants](#/features_sv) | `-consensus -sv` | `features/sv/seq_sv_large.fasta` |
+| [Mobile element families](#/features_sv/families) | `-consensus -sv -sv_families` | `features/sv/sv_families_*.txt` |
+| [Inversions with plots](#/features_inv) | `-synteny -inv -inv_plot` | `features/inversions/inversions.txt` |
+| [Gene annotations](#/features_genes) | `-annogroup PATH` | `features/annotation/correspondence.txt` |
 
-**`II`. SNPs and Diversity.** Focus on single-nucleotide polymorphisms (SNPs) and related metrics such as nucleotide diversity (π).
+If you plan to call SVs, use `-consensus`. The faster `-seq_snp` step does not create the required `seq_*.h5` files.
 
-**`III`. SVs and Mobile Element Families (MEF).** Focus on structural variants, their properties, and MEF.  
-This step also enables comparison of SVs with other sequence features (e.g., transposon annotations).
+## Choose the alignment
 
-**`IV`. Gene annotation.** Use gene annotations from different genomes and arrange them into common annotation groups through the pangenome coordinate system.
+By default, features are extracted from the reference-free alignment (`pan_*.h5`).
 
-### Run All Steps in One Command
-to execute the complete feature extraction workflow:
+- `-ref ${REF_NAME}` – use the reference-based alignment to this genome.
+- `-aln_type <TYPE>` – use another alignment from `features/alignments/`, e.g. `-aln_type synteny` for syntenic positions only.
+
+In both cases the type of the alignment is added to the names of output files or folders, so the default results are not overwritten.
+
+With `-ref`, SV calling does not produce GFF files. The options `-sv_families`, `-sv_cons`, `-sv_orf`, `-sv_sim`, `-sv_sim_prot` and `-sv_giant_nest` require an alignment without `-ref`.
+
+## Steps and dependencies
+
+| Step | Flag | Requires |
+|---|---|---|
+| **Alignment summary** | | |
+| Synteny blocks | `-synteny` | alignment |
+| Consensus sequences | `-consensus` | alignment |
+| Pangenome graph | `-gfa` | alignment |
+| **SNPs and diversity** | | |
+| SNPs | `-snp` | `-consensus` |
+| Consensus and SNPs in one pass | `-seq_snp` | alignment |
+| π-diversity | `-snp_pi` | `-snp` or `-seq_snp` |
+| **SVs and Mobile Element Families** | | |
+| SVs | `-sv` | `-consensus` |
+| SV families | `-sv_families` | `-sv` |
+| Consensus sequences of families | `-sv_cons` | `-sv_families` |
+| ORFs in SVs | `-sv_orf` | `-sv` |
+| Comparison with other sequences | `-sv_sim <file>` | `-sv` |
+| **Inversions** | | |
+| Inversions | `-inv` | alignment |
+| Plots of inversions | `-inv_plot` | `-inv`, `-synteny` |
+| **Gene annotation** | | |
+| Annotation groups | `-annogroup <path>` | alignment |
+
+## Run the main steps on a reference-free alignment
+
+```bash
+features -path_project ${PATH_PROJECT} \
+         -synteny -consensus \
+         -snp -snp_pi \
+         -sv -sv_families -sv_orf \
+         -inv -inv_plot \
+         -cores 8
 ```
-features -path_project ${PATH_PROJECT} -synteny -consensus -snp -snp_pi -sv -sv_families -sv_orf
-```
+
+
+[Browse output files](#/home_output_data) · [Explore results in R](#/library/projects)

@@ -1,12 +1,12 @@
-# Common annotation in pangenome coordinates
+# Gene Annotation Groups
 
 Gene annotations of the aligned genomes are arranged by the pangenome coordinate:
 genes that occupy the same place form an **annotation group**.
 The groups give a correspondence table between the annotations,
 and every accession gets a full annotation, where the genes it lacks are projected from the other accessions.
 
-```
-features_n -path_project ${PATH_PROJECT} -annogroup ${PATH_ANNOTATION}
+```bash
+features -path_project ${PATH_PROJECT} -annogroup ${PATH_ANNOTATION}
 ```
 
 `${PATH_ANNOTATION}` is a folder with GFF files named after the accessions: `<accession>.gff`.
@@ -90,3 +90,5 @@ The original ID is kept in `orig_id`, the groups of the gene in `annogroup`.
 Projected features have `pannagram` in the second column and the attributes
 `projected_from`, `status` and `cov` (share of the model length present in the accession).
 Genes that were not placed keep their original records.
+
+For pairwise transfers in R, see [coordinate conversion and liftover](#/library_liftover).

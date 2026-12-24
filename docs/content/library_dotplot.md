@@ -31,7 +31,31 @@ seq1 <- "ACGTACGTACGT"
 seq2 <- c("A","C","G","T","A","C","G","T")
 ```
 
-The sequences used in example figures can be found at the end of this page.
+### Nucleotide sequences
+**[View](../examples/seqs_dotplot.txt)** · **[Download](../examples/seqs_dotplot.fasta)**  
+This example contains a *Arabidopsis thaliana* transposable element and a sequence with artificial modifications.  
+To load these sequences in R, run:
+
+```r
+library(pannagram)
+
+seqs <- readFasta("seqs_dotplot.fasta")
+seq1 <- seqs[1]
+seq2 <- seqs[2]
+```
+
+### Protein sequences
+**[View](../examples/seqs_dotprot.txt)** · **[Download](../examples/seqs_dotprot.fasta)**  
+This example compares a coding region from an *Arabidopsis thaliana* transposable element and a hypothetical protein from *Cucumis melo*.  
+To load these sequences in R, run:
+
+```r
+library(pannagram)
+
+prots <- readFasta("seqs_dotprot.fasta")
+prot1 <- prots[1]
+prot2 <- prots[2]
+```
 
 ## 1. dotplot
 
@@ -47,8 +71,8 @@ dotplot(seq1, seq2, wsize=10, nmatch=8)
 
 The results are shown below:
 <div style="width: 40%; display: flex; justify-content: flex-start; gap: 10px;">
-  <img src="images/dotplot.png" style="width: 50%; object-fit: cover;">
-  <img src="images/dotplot80.png" style="width: 50%; object-fit: cover;">
+  <img src="images/dotplot.png" alt="Nucleotide dotplot" style="width: 50%; object-fit: cover;">
+  <img src="images/dotplot80.png" alt="Nucleotide dotplot with 8 matches per 10 positions" style="width: 50%; object-fit: cover;">
 </div>
 
 ### Interpretation
@@ -78,7 +102,7 @@ dotself(seq2, wsize=15, nmatch=11)
 The results are shown below:
 <div style="width: 20%;">
 <p align="left">
-  <img src="images/dotplot_self.png" style="width:100%; object-fit:cover;"/>
+  <img src="images/dotplot_self.png" alt="Self-comparison of a nucleotide sequence" style="width:100%; object-fit:cover;"/>
 </p>
 </div>
 
@@ -101,9 +125,9 @@ dotprot(prot1, prot2, wsize = 10, nmatch = 10)
 
 The results are shown below:
 <div style="width: 50%; display: flex; justify-content: flex-start; gap: 10px;">
-  <img src="images/dotprot.png" style="width: 30%; object-fit: cover;">
-  <img src="images/dotprot80.png" style="width: 30%; object-fit: cover;">
-  <img src="images/dotprot100.png" style="width: 30%; object-fit: cover;">
+  <img src="images/dotprot.png" alt="Protein dotplot" style="width: 30%; object-fit: cover;">
+  <img src="images/dotprot80.png" alt="Protein dotplot with 8 matches per 10 positions" style="width: 30%; object-fit: cover;">
+  <img src="images/dotprot100.png" alt="Protein dotplot with 10 matches per 10 positions" style="width: 30%; object-fit: cover;">
 </div>
 
 ## 4. dotgrid
@@ -118,42 +142,8 @@ dotgrid(seq1, seq2, 15, c(15, 12, 10, 8), nrow = 2)
 The output:
 <div style="width: 40%;">
 <p align="left">
-  <img src="images/dotgrid.png" style="width:100%; object-fit:cover;"/>
+  <img src="images/dotgrid.png" alt="Dotplots at four match thresholds" style="width:100%; object-fit:cover;"/>
 </p>
 </div>
 
-
-## Examples used above
-
-### Nucleotide sequences
-**[View](../examples/seqs_dotplot.txt)** · **[Download](../examples/seqs_dotplot.fasta)**  
-This example contains a *Arabidopsis thaliana* transposable element and a sequence with artificial modifications.  
-To load these sequences in R, run:
-
-```r
-library(pannagram)
-
-seqs <- readFasta("seqs_dotplot.fasta")
-seq1 <- seqs[1]
-seq2 <- seqs[2]
-```
-
-### Protein sequences
-**[View](../examples/seqs_dotprot.txt)** · **[Download](../examples/seqs_dotprot.fasta)**  
-This example compares a coding region from an *Arabidopsis thaliana* transposable element and a hypothetical protein from *Cucumis melo*.  
-To load these sequences in R, run:
-
-```r
-library(pannagram)
-
-prots <- readFasta("seqs_dotprot.fasta")
-prot1 <- prots[1]
-prot2 <- prots[2]
-```
-
-
-
-
-
-
-
+[R library overview](#/library) · [R function index](#/library/functions)

@@ -26,6 +26,17 @@ aln <-  matrix(
 > (e.g. with an external MSA tool) before calling msaplot() or msadiff().
 
 
+## Alignment Used in Examples
+
+**[View](../examples/seqs_te_aln.txt)** · **[Download](../examples/seqs_te_aln.fasta)**  
+This example contains an alignment of *Arabidopsis thaliana* transposable elements from the *DNA/HAT* superfamily, *ATHATN2* family.
+To load these sequences in R, run:
+```r
+library(pannagram)
+
+aln <- readFasta("seqs_te_aln.fasta")
+```
+
 ## 1. msaplot
 
 The function shows the alignment, coloring each cell by nucleotide or amino acid or a custom colormap.  
@@ -39,7 +50,7 @@ msaplot(aln)
 The result is shown below:
 <div style="width: 40%;">
 <p align="left">
-  <img src="images/msaplot.png" style="width:100%; object-fit:cover;"/>
+  <img src="images/msaplot.png" alt="Multiple sequence alignment colored by nucleotide" style="width:100%; object-fit:cover;"/>
 </p>
 </div>
 
@@ -62,7 +73,7 @@ msadiff(aln)
 The results are shown below:
 <div style="width: 40%;">
 <p align="left">
-  <img src="images/msadiff.png" style="width:100%; object-fit:cover;"/>
+  <img src="images/msadiff.png" alt="Differences in the multiple sequence alignment" style="width:100%; object-fit:cover;"/>
 </p>
 </div>
 
@@ -73,7 +84,7 @@ msadiff(aln, i.ref = 3, show.legend=T)
 The results are shown below:
 <div style="width: 40%;">
 <p align="left">
-  <img src="images/msadiff_ref3.png" style="width:100%; object-fit:cover;"/>
+  <img src="images/msadiff_ref3.png" alt="Alignment differences relative to sequence 3" style="width:100%; object-fit:cover;"/>
 </p>
 </div>
 
@@ -83,17 +94,6 @@ The results are shown below:
 - `i.ref`: Index of the reference sequence used for comparison; `0` (default) means the consensus sequence.
 - `show.legend`: Logical (default FALSE); whether to display a legend for the color scheme.
 
-
-## Alignment Used in Examples
-
-**[View](../examples/seqs_te_aln.txt)** · **[Download](../examples/seqs_te_aln.fasta)**  
-This example contains an alignment of *Arabidopsis thaliana* transposable elements from the *DNA/HAT* superfamily, *ATHATN2* family.
-To load these sequences in R, run:
-```r
-library(pannagram)
-
-aln <- readFasta("seqs_te_aln.fasta")
-```
 
 ### Bonus Analysis for Inspiration
 
@@ -107,8 +107,8 @@ dotgrid(aln[1], aln[1],
 
 <div style="width: 60%;">
 <p align="left">
-  <img src="images/msaplot_dot.png" style="width:100%; object-fit:cover;"/>
+  <img src="images/msaplot_dot.png" alt="Self-comparison of the first aligned sequence" style="width:100%; object-fit:cover;"/>
 </p>
 </div>
 
-
+[R library overview](#/library) · [R function index](#/library/functions)

@@ -1,16 +1,26 @@
-# Common options
+# Command-line options
 
-## Help
+| Command | Options and examples |
+|---|---|
+| `pannagram` | [Modes](#/alignment) · [Alignment parameters](#/alignment_options) · [Restart](#/home_options/restart) · [Logging](#/home_options/logging) |
+| `features` | [Steps and dependencies](#/features) |
+| `chromotools` | [Filter or rearrange chromosomes](#/chromotools) |
+| `simsearch` | [Search modes and parameters](#/simsearch) |
 
-In order to display help information about Pannagrams' usage and available options, use `-h` for a short description and `-help` for an extended description.
+## Common options
 
-## Cores
+These options are shared by the command-line modules.
 
-The flag `-cores` specifies the number of CPU cores to use for parallel processing.
+- `-h` – show help with all options.
+- `-cores N` – number of CPU cores for parallel processing (default: 1).
+
+The options below are for the `pannagram` command.
 
 ## Restarting Interrupted Processes
 
-If the run is interrupted or stops unexpectedly, restarting **the same command again** will resume execution from where it was interrupted.
+If the run is interrupted or stops unexpectedly, run **the same command again**: it continues from the step where it stopped.  
+To switch the [aligner](#/alignment_options/aligner), use a new project directory.
+If the genomes, the references or the number of chromosomes have changed since then, Pannagram stops; use another `PATH_PROJECT` in this case.
 
 > 🧨 **Risky Tips:** You can manually specify the steps to execute.  
 > But this is **not recommended** unless you are sure you need to do so.
@@ -18,15 +28,17 @@ If the run is interrupted or stops unexpectedly, restarting **the same command a
 > - Run only step `N`: use `-s N -one_step`.
 > - Run from step `N` to `M`: use `-s N -e M`.
 >
-> If you want to clean up the output files from the previous run, add the `-clean` flag.
+> Finished parts of the steps are kept and skipped. To remove them and compute the steps anew, add the `-cleanup` flag.
 
 ## Logging
 
-Everything is logged into the log files; however, only logs with the specified level are shown in the command line.  
-There are four levels of logging for the command line output:
+Everything is written into the log files. The option `-log` (also in `features`) sets what is shown in the command line:
 
-- `-log 0`: nothing is logged.
-- `-log 1`: only step progress is logged (default).
-- `-log 2`: detailed information about all steps is logged.
+- `-log 0`: only errors.
+- `-log 1`: names of the steps and warnings (default).
+- `-log 2`: progress within the steps.
+- `-log 3`: everything; works only with `-cores 1`.
 
-If Pannagram encounters any issues, to help us understand the problem, please provide the `${PATH_PROJECT}.logs/` folder.
+If Pannagram encounters any issues, please attach the `${PATH_PROJECT}/.logs/` folder to your report in [GitHub Issues](https://github.com/iganna/pannagram/issues).
+
+[Troubleshooting](#/troubleshooting)

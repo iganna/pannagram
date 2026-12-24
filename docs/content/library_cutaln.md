@@ -1,9 +1,7 @@
 # Extracting Specific Regions from a Pangenome Alignment
-The Pannagram R library provides a functionality to extract a specific region  
-from a pangenome alignment by choosing a chromosome and accession, and then providing the region’s coordinates.
 
-Before extraction, specify the chromosome index, accession name, region start and end positions in that accession,  
-and the path to the alignment project (the same value used for the `-path_project` option in `pannagram`):
+The function `getRegion()` extracts a region from a pangenome alignment.  
+The region is set by the chromosome, the accession and the coordinates in this accession:
 
 ```R
 library(pannagram)
@@ -19,7 +17,7 @@ acc <- "name_genome"
 pos.beg <- 10000
 pos.end <- 20000
 
-# Path to the pangenome alignment project
+# Path to the project, the same as -path_project in pannagram
 path.project <- "path_to_alignment_project/"
 ```
 
@@ -69,7 +67,7 @@ region.pos <- getRegion(
 
 ## ...for Reference-Based Alignments
 
-For reference-based alignments, specify the reference name: `ref='name_of_reference'`.
+For reference-based alignments, specify the reference name in `ref.acc`.
 
 ```
 region.mx.ref <- getRegion(
@@ -79,12 +77,10 @@ region.mx.ref <- getRegion(
   p.end     = pos.end,
   path.proj = path.project,
   mode      = "seq",
-  ref       = ref          # ← reference genome
+  ref.acc   = "name_reference"   # ← reference genome
 )
 ```
 
+[Plot the extracted alignment](#/library_msaplot) · [Convert coordinates](#/library_liftover)
 
-
-
-
-
+[R library overview](#/library) · [R function index](#/library/functions)

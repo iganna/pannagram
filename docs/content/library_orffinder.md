@@ -62,7 +62,7 @@ orfplot(orf.info$pos)
 
 <div style="width: 30%;">
 <p align="left">
-  <img src="images/orf_orfplot.png" style="width:100%; object-fit:cover;"/>
+  <img src="images/orf_orfplot.png" alt="Locations of open reading frames" style="width:100%; object-fit:cover;"/>
 </p>
 </div>
 
@@ -75,7 +75,7 @@ There are two long ORFs, either of which can be extracted and, for example, anal
 orfs.interest = c(orf.info$orf[1],
                   orf.info$orf[2])
 
-writeFasta(orfs.interest, <your_file_to_store_orfs.fasta>)
+writeFasta(orfs.interest, "orfs.fasta")
 ```
 
 ### Recommended additional step
@@ -87,10 +87,8 @@ dotplot(seq, seq)
 The sequence in our example is LTR/Copia retrotransposon, which often produces characteristic angled corner patterns in self-dotplots due to long terminal repeats (LTRs):
 <div style="width: 20%;">
 <p align="left">
-  <img src="images/orf_dotplot.png" style="width:100%; object-fit:cover;"/>
+  <img src="images/orf_dotplot.png" alt="Self-comparison of the sequence used for ORF finding" style="width:100%; object-fit:cover;"/>
 </p>
 </div>
 
-
-
-
+[R library overview](#/library) · [R function index](#/library/functions)

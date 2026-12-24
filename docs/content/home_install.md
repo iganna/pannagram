@@ -1,20 +1,18 @@
 # Installation
 
-This guide explains how to set up the **Pannagram** environment on various operating systems using popular package managers.  
-Once the setup is complete and the pannagram environment is activated, you can **run the following commands from anywhere** without having to remember the installation path:
+Pannagram is installed into its own Conda environment.  
+Once this environment is activated, the following commands are available **from anywhere**:
 
 ```bash
 pannagram
 features
 simsearch
 chromotools
-
-R && library(pannagram)  # Start R and load the library
 ```
 
-## Quick Setup of the Working Environment
+and the R library is loaded in R by `library(pannagram)`.
 
-Follow these steps to quickly set up the Pannagram working environment using Conda.
+## Setup
 
 ```bash
 git clone https://github.com/iganna/pannagram.git
@@ -25,41 +23,16 @@ conda activate pannagram
 ./verify_installation.sh  # Verify the successful installation
 ```
 
-## Detailed Setup of the Working Environment
+The same commands work on Linux (x86-64) and macOS (Intel and Apple Silicon).  
+Instead of [conda](https://docs.conda.io/projects/conda/en/latest/index.html), you can use [mamba](https://github.com/mamba-org/mamba) or [micromamba](https://github.com/mamba-org/mamba#micromamba); the examples below use Conda.
 
-This guide explains how to set up the **Pannagram** working environment on different platforms.
+The script `./user.sh` installs the package into the active environment. After `git pull`, run it again to update Pannagram.
 
+Look for `Pannagram has been installed successfully!` at the end of the verification output.
 
-### 1. Clone the Repository
+After verification, continue to [First run](#/home_quick_start) with your own genomes or follow the [workshop](#/workshop) with sample data.
 
-```bash
-git clone https://github.com/iganna/pannagram.git
-cd pannagram
-```
-
-
-### 2. Prerequisites
-
-Before proceeding, make sure you have one of the following package managers installed:
-
-- [conda](https://docs.conda.io/projects/conda/en/latest/index.html)
-- [mamba](https://github.com/mamba-org/mamba)
-- [micromamba](https://github.com/mamba-org/mamba#micromamba)
-
-In the commands below, replace `<manager>` with the package manager you’re using.
-
-
-### 3. Environment Setup
-
-The same command works on all supported platforms — Linux (x86-64) and macOS (Intel and Apple Silicon):
-
-```bash
-<manager> env create -f pannagram.yml
-<manager> activate pannagram
-```
-
-
-### 4. Alternative: Fully Pinned Environment (Linux)
+## Alternative: Fully Pinned Environment (Linux)
 
 `pannagram.yml` lets the package manager resolve dependencies for your platform.
 If you need an exact, reproducible build on **Linux (x86_64)**, use `pannagram_pinned.yml`,
@@ -69,27 +42,27 @@ Install it with flexible channel priority — a fully-pinned spec otherwise trip
 solver's strict channel-priority check with spurious conflicts:
 
 ```bash
-<manager> env create --channel-priority flexible -f pannagram_pinned.yml
-<manager> activate pannagram
+CONDA_CHANNEL_PRIORITY=flexible conda env create -f pannagram_pinned.yml
+conda activate pannagram
+./user.sh
 ```
 
-
-### 5. Running RStudio Within the Environment
+## Running RStudio Within the Environment
 
 Make sure [RStudio Desktop](https://posit.co/download/rstudio-desktop/) is installed.
 
-Then start RStudio from within the activated environment:
+On macOS, start RStudio from within the activated environment:
 ```bash
-<manager> activate pannagram
+conda activate pannagram
 open -a RStudio
 ```
 
 Optionally, you can create a shortcut alias for convenience. For example:
 ```bash
-alias panR="<manager> activate pannagram && open -a RStudio"
+alias panR="conda activate pannagram && open -a RStudio"
 ```
 
-### 6. Install Pannagram in Active RStudio Session
+## Install Pannagram in Active RStudio Session
 
 While we recommend launching RStudio from the activated environment,  
 you can also install **Pannagram** into an already running RStudio instance:
@@ -97,13 +70,4 @@ you can also install **Pannagram** into an already running RStudio instance:
 ```R
 setwd("<path to pannagram repo>")
 source("install_in_rstudio.R")
-```
-
-
-### 7. Verifying Installation
-
-After activating the environment, verify that Pannagram is available by running:
-
-```bash
-./verify_installation.sh
 ```

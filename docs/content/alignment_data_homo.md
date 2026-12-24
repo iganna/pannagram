@@ -149,7 +149,7 @@ pannagram -pre \
     -ref ${REF_NAME} \
     -cores 8
 ```
-The refults are in the folder: `"${PATH_PROJECT}/plots/synteny_pairwise/${REF_NAME}/"`
+The refults are in the folder: `"${PATH_PROJECT}/plots/synteny_ref/${REF_NAME}/"`
 
 ## Reference-free mode
 
@@ -167,9 +167,3 @@ The results are in the folder:
 PATH_ALN="${PATH_PROJECT}/features/msa/"
 ls -lrt ${PATH_ALN}/ref*
 ```
-
-
-
-
-
-

@@ -1,19 +1,27 @@
-
 # Pannagram
 
-Pannagram is a package for constructing Pan-genome alignments, analyzing Structural Variants (SVs) and Mobile Element Families, as well as translating annotations between genomes and more.  
-It comprises two components: command-line interface modules and an R library for downstream analysis and visualization.  
-Both components are installed together through a Conda environment.  
-The code is available in the [GitHub repository](https://github.com/iganna/pannagram/).  
+Pannagram is a toolkit for building reference-free pangenome alignments and analyzing genomic polymorphisms: SNPs, structural variants, inversions and mobile element families.  
+It comprises a command-line interface and an R library for downstream analysis and visualization, which are installed together.  
+The code is available in the [GitHub repository](https://github.com/iganna/pannagram/).
 
-The philosophy of Pannagram is to create a user-friendly platform that facilitates various tools for complex analysis.
-The structure of Pannagram is illustrated below:
+## What do you want to do?
+
+| Starting point | Where to go |
+|---|---|
+| I'm new to Pannagram | [Install & verify](#/home_install) · [First run](#/home_quick_start) · [Workshop with sample data](#/workshop) |
+| I have genome assemblies | [Check input files](#/home_input_data) · [Choose an alignment mode](#/alignment) |
+| I have a Pannagram project | [Choose an analysis](#/features) · [Explore the alignment in R](#/library/projects) |
+| I have sequences | [Search for matches](#/simsearch) · [Plot sequences in R](#/library/sequences) |
+| I need to interpret a result | [Output files](#/home_output_data) · [Coordinates](#/coordinates) |
+| My run stopped | [Resume a run](#/home_options/restart) · [Troubleshooting](#/troubleshooting) |
 
 <div style="width: 70%;">
 <p align="center">
-  <img src="images/pannagram_scheme.png" style="width:70%; object-fit:cover;"/>
+  <img src="images/pannagram_scheme.png" alt="Pannagram alignment and downstream analysis workflow" style="width:70%; object-fit:cover;"/>
 </p>
 </div>
+
+[What’s new](#/changes) · [Command-line options](#/home_options) · [R function index](#/library/functions)
 
 ## Citation
 
@@ -43,3 +51,7 @@ To explore Pannagram applications, we recommend:
 
 **Utilities:**
 - Parallel Processing Tool: O. Tange (2018): GNU Parallel 2018, ISBN 9781387509881, DOI [https://doi.org/10.5281/zenodo.1146014](https://doi.org/10.5281/zenodo.1146014).
+
+**Alignment heuristic:** the heuristic aligner for long regions was developed with the use of a combination of approaches and references.
+
+The latest improvements were made with the help of a large language model (LLM).

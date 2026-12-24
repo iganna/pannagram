@@ -1,92 +1,62 @@
 :root {
-    --main-bg-color: #243642;    /* Основной цвет фона */
-    --submenu-bg-color: #135D66; /* Цвет фона подменю */
-    --text-color: white;         /* Основной цвет текста */
-    --hover-text-color: #FF9EAA; /* Цвет текста при наведении */
+  --ink: #203643;
+  --teal: #07695e;
+  --line: #d7e3e3;
+  --pale: #eff6f5;
+  --side: 18rem;
+  font: 16px/1.65 system-ui, sans-serif;
+  color: var(--ink);
+  overflow-wrap: anywhere;
 }
-
-* {
-    margin: 0;
-    padding: 0;
-    box-sizing: border-box;
-}
-
-body {
-    font-family: Arial, sans-serif;
-}
-
-.container {
-    display: flex;
-}
-
-.sidebar {
-    width: 250px;
-    background-color: var(--main-bg-color);
-    padding-top: 20px;
-    height: 100vh;
-    position: fixed;
-}
-
-.sidebar ul {
-    list-style-type: none;
-    padding: 0;
-}
-
-.sidebar ul li {
-    text-align: left;
-}
-
-.sidebar ul li a {
-    padding: 10px;
-    text-decoration: none;
-    color: var(--text-color);
-    display: flex;
-    align-items: center;
-    transition: color 0.3s ease;
-    position: relative;  /* Добавляем относительное позиционирование */
-}
-
-.sidebar ul li a:hover {
-    color: var(--hover-text-color);
-}
-
-.dropdown-container {
-    display: none;
-    background-color: var(--submenu-bg-color);
-    padding-left: 10px; /* Отступ для всего контейнера */
-}
-
-.dropdown-container a {
-    padding: 10px;
-    margin-left: 20px; /* Добавляем явный отступ слева для пунктов подменю */
-    color: var(--text-color);
-    text-decoration: none;
-    display: block;
-}
-
-.dropdown-container a:hover {
-    background-color: var(--hover-bg-color); /* Можно задать hover фон для наглядности */
-    color: var(--hover-text-color); 
-}
-
-
-/* Галочка для заголовков меню рядом с текстом */
-.dropdown-btn:after {
-    content: '\25B6'; /* Символ треугольника (галочка) */
-    font-size: 12px;
-    margin-left: 10px; /* Отступ слева от текста */
-    transition: transform 0.3s;
-}
-
-.dropdown-btn.active:after {
-    transform: rotate(90deg); /* Поворачиваем треугольник при раскрытии */
-}
-
-.content {
-    margin-left: 260px;
-    padding: 20px;
-}
-
-h1 {
-    color: #333;
+* { box-sizing: border-box }
+body { margin: 0 }
+a { color: var(--teal); text-underline-offset: .18em }
+a:hover { text-decoration-thickness: 2px }
+button, input { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: .4rem; background: white; padding: .35rem .7rem }
+button, summary { cursor: pointer }
+:focus-visible { outline: 3px solid #d88a26; outline-offset: 2px }
+article:focus { outline: none }
+.skip { position: absolute; left: -100vw }
+.skip:focus { left: 1rem; top: 1rem; background: white; z-index: 3 }
+aside { position: fixed; inset: 0 auto 0 0; width: var(--side); overflow-y: auto; background: #f5f9f9; border-right: 1px solid var(--line); padding: 1.4rem 1rem; z-index: 2 }
+header { display: flex; justify-content: space-between; align-items: center }
+.brand { font-size: 1.45rem; font-weight: 750; letter-spacing: -.04em }
+aside a, .toc a { text-decoration: none }
+aside a:hover, .toc a:hover { text-decoration: underline }
+#toggle { display: none }
+#search { width: 100%; margin: 1.2rem 0; font-size: .92rem }
+nav { font-size: .91rem }
+summary { font-weight: 650; padding: .4rem 0 }
+summary::marker { color: var(--teal) }
+nav a { display: block; padding: .32rem .65rem; margin-left: .55rem; border-radius: .35rem; color: var(--ink) }
+nav a[aria-current] { background: #d8ede8; color: #07544a; font-weight: 650 }
+.repo { display: block; margin-top: 1.5rem; border-top: 1px solid var(--line); padding-top: 1rem }
+main { margin-left: var(--side); padding: 2.6rem clamp(1rem, 5vw, 6rem) 6rem }
+main > * { max-width: 54rem; margin-inline: auto }
+#context { color: #526977; font-size: .88rem }
+h1,h2,h3,h4 { line-height: 1.25; scroll-margin-top: 1rem }
+h1 { margin: .55rem 0 1.3rem; font-size: clamp(1.9rem, 4vw, 2.5rem); letter-spacing: -.035em }
+h2 { margin: 2.2rem 0 1rem; font-size: 1.45rem; border-bottom: 1px solid var(--line); padding-bottom: .35rem }
+h3 { margin-top: 1.75rem }
+.permalink { margin-left: .45rem; font-size: .8em; text-decoration: none; color: #64807c }
+.toc, blockquote { margin: 1.25rem 0; padding: .6rem 1rem; background: var(--pale); border-left: 3px solid var(--teal) }
+.toc a { display: block; padding: .12rem }
+.toc .sub { margin-left: 1rem }
+img { max-width: 100%; height: auto }
+pre, code { font: .9em/1.6 ui-monospace, monospace }
+code { background: var(--pale); padding: .12em .25em; border-radius: .25rem }
+pre { background: #f4f7f9; border: 1px solid var(--line); padding: 1rem; border-radius: .5rem; overflow-x: auto }
+pre code { font-size: inherit; background: none; padding: 0 }
+.copy { float: right; font-size: .8rem; margin-left: 1rem }
+table { display: block; overflow-x: auto; border-collapse: collapse; margin: 1rem 0; font-size: .94rem }
+td, th { text-align: left; vertical-align: top; border: 1px solid var(--line); padding: .58rem .8rem; min-width: 7rem }
+th { background: var(--pale) }
+ul,ol { padding-left: 1.5rem }
+@media (max-width: 800px) {
+  aside { position: sticky; top: 0; width: 100%; max-height: 80vh; border-bottom: 1px solid var(--line); padding: .65rem 1rem }
+  #toggle { display: block }
+  aside:not(.open) #panel { display: none }
+  main { margin: 0; padding-top: 1.5rem }
+  h1,h2,h3,h4,article { scroll-margin-top: 5rem }
+  article > div[style*="width"] { width: 100% !important }
 }

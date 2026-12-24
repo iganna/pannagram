@@ -1,6 +1,15 @@
-# Quick Start
+# First run
 
-Before running the example, specify the key working directories (preferably using absolute paths) in the command line:
+[Install Pannagram](#/home_install) and activate its environment. If you need sample data, follow the [full workshop](#/workshop).
+
+This example uses at least two [genome assemblies](#/home_input_data) with the same number of sequences and corresponding chromosomes in the same order. If you are unsure, [check chromosome correspondence](#/alignment_modes/preliminary) first.
+
+Replace the paths below. Use a new project directory to avoid overwriting existing files.
+
+```bash
+PATH_GENOMES=/absolute/path/to/genomes
+PATH_PROJECT=/absolute/path/to/new_project
+```
 
 - `PATH_GENOMES` - Path to the folder containing input genomes
 - `PATH_PROJECT` - Path to the output project directory
@@ -16,9 +25,11 @@ pannagram  -path_genomes ${PATH_GENOMES} \
            -cores 8
 ```
 
+Look for `pan_*.h5` in `${PATH_PROJECT}/features/alignments/`, one alignment per chromosome.
+
 ## Feature Calling
 
-After the alignment step is complete, run the feature-calling module to identify all available genomic features:
+After the alignment step is complete, run the feature-calling module to get the main genomic features:
 
 ```bash
 features  -path_project ${PATH_PROJECT} \
@@ -39,5 +50,6 @@ PATH_PROJECT/
 └── plots/        ← visualizations and figures  
 ```
 
-A detailed description of all output files and their formats is provided in the “Output Data” section.
+For example, `features/snp/snps_*_pangen.vcf` reports SNPs in [pangenome coordinates](#/coordinates).
 
+[Browse output files](#/home_output_data) · [Choose another analysis](#/features) · [Explore the project in R](#/library/projects)

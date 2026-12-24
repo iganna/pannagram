@@ -12,20 +12,22 @@ This allows you to assess how the pangenome coordinate expands relative to the c
 
 Example:
 ```r
+library(pannagram)
+path.project <- "path_to_alignment_project/"
 panplot(path.project, i.chr = 1)
 ```
 
 Parameters:
 - `path.project` — path to the Pannagram project directory.
 - `i.chr` — chromosome/contig index to plot.
-- `accessions` — (optional) subset of accessions and the order to display .
-- `wnd.size` — (optional) binning window size along the pangenome, default: 1000000.
+- `accessions` — (optional) subset of accessions and the order to display.
+- `wnd.size` — (optional) binning window size along the pangenome, default: 100000.
 
 Example output:
 
 <div style="width: 40%;">
 <p align="left">
-  <img src="images/panplot.png" style="width:100%; object-fit:cover;"/>
+  <img src="images/panplot.png" alt="Genome correspondence along the pangenome" style="width:100%; object-fit:cover;"/>
 </p>
 </div>
 
@@ -51,13 +53,13 @@ pangrowth(path.project, acc='6909', i.chr=1)
 
 Parameters:
 - `path.project` — path to the Pannagram project directory.
-- `acc` — the accessions to compare with the Pangenome.
+- `acc` — the accession to compare with the Pangenome.
 - `i.chr` — chromosome/contig index to plot.
 
 Example output:
 <div style="width: 30%;">
 <p align="left">
-  <img src="images/pangrowth.png" style="width:100%; object-fit:cover;"/>
+  <img src="images/pangrowth.png" alt="Pangenome coordinates compared with one genome" style="width:100%; object-fit:cover;"/>
 </p>
 </div>
 
@@ -74,14 +76,20 @@ syntenyplot(path.project = path.project, acc = 'GCA_000008865.2', ref='GCA_00000
 
 Parameters:
 - `path.project` — path to the Pannagram project directory.
-- `acc` — the accessions to compare with the Pangenome.
-- `ref` — The name of the reference genome.
+- `acc` — the accession to compare with the reference.
+- `ref` — the name of the reference genome.
 
 Example output:
 <div style="width: 30%;">
 <p align="left">
-  <img src="images/syntenyplot.png" style="width:100%; object-fit:cover;"/>
+  <img src="images/syntenyplot.png" alt="Pairwise synteny between a genome and the reference" style="width:100%; object-fit:cover;"/>
 </p>
 </div>
 
 This plot displays all chromosomes aligned between the accession and reference genomes.
+
+> 💡 **Note:**  
+> The function needs the preliminary alignment of `acc` to `ref`. It is available after the preliminary mode, or after the other modes run with `-keep_inter`.  
+> In all modes, these plots are also saved to `${PATH_PROJECT}/plots/synteny_ref/`.
+
+[R library overview](#/library) · [R function index](#/library/functions)

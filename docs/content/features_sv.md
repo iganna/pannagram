@@ -1,19 +1,24 @@
 # Structural Variants (SVs)
 
-To generate SV-related features, run the following command:
+For a completed [reference-free alignment](#/alignment_modes/reference-free), run the following command to generate consensus sequences, call SVs, identify families and find ORFs. The `-consensus` step creates the `seq_*.h5` files needed for SV calling, even if you previously ran `-seq_snp`.
 
 ```bash
-features -path_project '${PATH_PROJECT}' -sv -sv_families -sv_te_order -sv_orf
+features -path_project ${PATH_PROJECT} -consensus -sv -sv_families -sv_orf
 ```
 
-Below is a detailed description of flags.
+For a **reference-based alignment**, use the corresponding genome name. This run does not produce SV GFF files. [Family, ORF and comparison options](#/features/choose-the-alignment) are unavailable with `-ref`.
+
+```bash
+features -path_project ${PATH_PROJECT} -ref ${REF_NAME} -consensus -sv
+```
+
+SVs are reported in FASTA files, tables and, for the default alignment, GFF files. There is no SV VCF.
 
 ## SV-calling
 
-
-After generating the consensus sequences for each genome, SVs can be called by running:
+After generating the consensus sequences (`-consensus`), SVs can be called by running:
 ```bash
-features -path_project '${PATH_PROJECT}' -sv
+features -path_project ${PATH_PROJECT} -sv
 ```
 
 ### SV name format
@@ -21,15 +26,15 @@ features -path_project '${PATH_PROJECT}' -sv
 Example: `SVgr_1_id_0022|18`  
 Meaning: `SV group` • `chromosome 1` • `ID 0022` | `length = 18 bp`
 
-All paths below are for the default alignment (`pan`). For any other `-aln_type`
-(e.g. `extra1`, or `ref` with `-ref`) the folder is `features/sv_<aln_type>/`, and the
-plots go to `plots/sv_<aln_type>/`.
+All paths below are for the default alignment. For any other one (`-ref` or `-aln_type`), the folders are
+`features/sv_<aln_type>/` and `plots/sv_<aln_type>/`.
 
 ### FASTA files with SV sequences
 are located at `${PATH_PROJECT}/features/sv/`
 
   - `seq_sv_large.fasta`: Large SVs (≥ 50 bp)
-  - `seq_sv_short.fasta`: Short SVs (15–50 bp)  
+  - `seq_sv_short.fasta`: Short SVs (15–49 bp)  
+  - `seq_sv_giant_<LEN>.fasta`: Giant SVs, from 30 kb to `LEN` bp; only with `-sv -sv_giant LEN`, e.g. `-sv_giant 300000`
 
 ### SV-Annotation per accession
 are located at `${PATH_PROJECT}/features/sv/gff/`
@@ -96,120 +101,65 @@ These figures are shown together below:
 
 <div style="width: 50%;">
 <p align="left">
-  <img src="images/sv_stat.png" style="width:100%; object-fit:cover;"/>
+  <img src="images/sv_stat.png" alt="Structural variant statistics" style="width:100%; object-fit:cover;"/>
 </p>
 </div>
 
 ## Mobile Element Families (MEF) in SVs
 
-After extracting SVs, MEF can be identified by running:
+After [calling SVs](#/features_sv) without `-ref`, identify mobile element families with the following command. You can then [explore the graph in R](#/library_family).
 ```bash
-features -path_project '${PATH_PROJECT}' -sv_families
+features -path_project ${PATH_PROJECT} -sv_families
 ```
 
 ### Families
 are located at `${PATH_PROJECT}/features/sv/`.
 
-- `edges_families_*.txt`: adjacency (edge) matrix describing the Graph of MEF.  
-Each connected component in the graph represents a family.  
-Each edge indicates that the SV in the first column has a nested similarity to the SV in the second column.
-- `sv_families_*.txt`: table assigning SVs to their corresponding families.
+- `edges_families_<sim>_<cov>.txt`: edges of the Graph of MEF.  
+Each edge indicates that the SV in the first column is nested in the SV in the second column.  
+Each connected component of the graph represents a family.
+- `sv_families_<sim>_<cov>.txt`: table assigning SVs to their families.
+- `nestedness_sv_large_<sim>_<cov>.txt`: similarity between all pairs of SVs, from which the graph is built.
 
+`<sim>` and `<cov>` are cutoffs on similarity and coverage, 85% by default. They are set by `-sim` and `-cov`.
 
 ### Graphs of Families
 are located at `${PATH_PROJECT}/plots/sv/`.  
-The graph images are produced only when the `-plot_families` flag is added:
+They are plotted only with the `-plot_families` flag:
 ```bash
-features -path_project '${PATH_PROJECT}' -sv_families -plot_families
+features -path_project ${PATH_PROJECT} -sv_families -plot_families
 ```
-Besides the final `graph_*_families_colored.png` and `graph_*_labeled.png`, the intermediate graph-cleaning steps (`graph_01_init.png` … `graph_08_families.png`) are also saved.
 
-**a-b.** `graph_*_families_colored.png`:  Graph of MEF colored by length of SVs. Every node is an SV sequence - one place in the Pangenome.  
-**c-d.** `graph_*_labeled.png`: Graph of MEF showing the labels of Families. Labeled families make it easier to identify and locate families with interesting graph structures.
+**a-b.** `graph_*_families_colored.png`: Graph of MEF colored by length of SVs. Every node is an SV - one place in the Pangenome.  
+**c-d.** `graph_*_families_labeled.png`: Graph of MEF with the labels of families.
+
+The other `graph_*.png` files show the steps of graph cleaning.
 
 In the figure below, **a** and **c** correspond to *E. coli*, while **b** and **d** correspond to a butterfly.
 <div style="width: 70%;">
 <p align="left">
-  <img src="images/sv_graph.png" style="width:100%; object-fit:cover;"/>
+  <img src="images/sv_graph.png" alt="Graph of structural variant families" style="width:100%; object-fit:cover;"/>
 </p>
 </div>
 
+### Consensus sequences of Families
 
-
-## Structural order of MEF: LTR / TIR / Helitron / poly-A
-
-Families obtained with `-sv_families` can be attributed to a structural order of mobile elements:
+A consensus sequence of every family is obtained by:
 ```bash
-features -path_project '${PATH_PROJECT}' -sv_te_order
+features -path_project ${PATH_PROJECT} -sv_cons
 ```
-The analysis uses the SV sequences only (no external annotation and no external aligners),
-and looks at the termini of the (nearly) full-length members of every family:
+Its boundaries are refined by the copies of the family and their target site duplications (TSD).  
+By default, copies are searched in the consensus sequence of the pangenome; use `-sv_cons_target genomes` to search in every genome.
 
-- **LTR** — terminal *direct* repeats: the first and the last window of the sequence are similar
-on the same strand, and both copies are anchored at the termini (length ≥ 100 nt, identity ≥ 80% by default);
-- **TIR** — terminal *inverted* repeats: the beginning of the sequence is similar to the reverse
-complement of its end (length ≥ 10 nt, identity ≥ 80% by default). The two termini of an SV can be
-shifted differently from the termini of the element, so all the pairs of small shifts are tried
-(`--tir.offset`), and only the diagonals of the anchored hits are looked at, which keeps a strong
-internal inverted repeat from hiding the terminal one.
-Superfamilies with very short but strictly conserved termini are found by the motif itself:
-by default the element that starts with `CACTA` (or `CACTG`) and ends with `TAGTG` (`CAGTG`)
-is reported as `TIR` with `tir.method = motif`. Such a pair of fixed termini is specific
-(a random sequence gives it with probability ~10^-6), the boundaries of the SV may be shifted
-by up to 2 nt. The list of motifs is set by `--term.motifs`, an empty value switches the check off;
-- **Helitron** — no terminal repeats at all: these elements roll out by the rolling-circle
-mechanism. The conserved end is the 3' one — a hairpin (stem ≥ 8 nt, loop 3–10 nt) not further
-than 40 nt from the terminus, followed by `CTRR` (`CTAA`, `CTAG`, `CTGA`, `CTGG`).
-The `TC` at the 5'-terminus is only reported (the `helitron_tc` flag in `note`) and is not
-required, because 5'-truncated copies are common. Both strands are checked;
-- **LINE_like** — no terminal repeats, but there is a **one-sided** poly-A tail
-(poly-A at the 3'-terminus, or poly-T at the 5'-one, since the orientation of an SV in the pangenome is arbitrary);
-- **unknown** — nothing of the above.
-
-Low-complexity termini (for example, `TTTT...AAAA`) are not reported as terminal repeats.
-
-Every family is described by its longest members (**representatives**, by default up to 10 members
-that are at least 90% of the length of the longest one), because truncated copies simply have no
-termini to look at. The order of the family is the most frequent order among its representatives,
-and the `support` column shows the fraction of representatives that agree.
-
-### Output
-Two tables are located at `${PATH_PROJECT}/features/sv/`:
-
-- `sv_te_order_<sim>_<cov>.txt` — one row per family:
-`family`, `n.members`, `n.repr`, `len.max`, `te.class`, `support`, `sv.repr`,
-`ltr.len`, `ltr.ident`, `tir.len`, `tir.ident`, `tir.motif`, `tir.method`,
-`hel.stem`, `hel.dist`, `hel.ctrr`, `polyA.len`, `polyA.side`, `note`;
-- `sv_te_order_<sim>_<cov>_repr.txt` — the same values for every representative separately.
-
-The `tir.method` column shows how the inverted repeat was found: `extension` (short TIR, anchored
-at the termini), `chain` (long or gapped TIR) or `motif` (a known short signature).
-
-The `note` column collects additional flags: `tg_ca` (the element starts with `TG` and ends with `CA`,
-as a canonical LTR retrotransposon), `motif_CACTA` (a known terminal signature was matched),
-`helitron_tc` (the Helitron starts with `TC`), `helitron` (a Helitron signature together with terminal repeats),
-`polyA` (a poly-A tail together with terminal repeats),
-`polyA_both_ends` (A/T-rich termini on both sides, an ambiguous case) and `ltr_and_tir`.
-
-Example:
-```
-family  n.members  n.repr  len.max  te.class   support  sv.repr              ltr.len  tir.len  tir.motif  tir.method  polyA.len  polyA.side
-fam_1   4          2       3200     LTR        1        SVgr_1_id_0001|3200  343      0                              0          none
-fam_2   3          3       1248     TIR        1        SVgr_1_id_0005|1248  0        24       CCAAGT     extension   0          none
-fam_3   3          3       2228     LINE_like  1        SVgr_1_id_0009|2228  0        0                              28         right
-fam_5   2          2       2610     TIR        1        SVgr_1_id_0013|2610  0        5        CACTA      motif       0          none
-```
-
-The orders are checked in the order LTR → TIR → Helitron → LINE_like, so an element with both
-a terminal repeat and a hairpin is reported by the repeat, and the hairpin goes to `note`.
-Thresholds are set by `--min.ltr.len`, `--min.tir.len`, `--min.polya.len`, `--min.ident`,
-`--hel.stem`, `--hel.dist` and, for inaccurate SV boundaries, `--ltr.offset` and `--tir.offset`.
+The results are located at `${PATH_PROJECT}/features/sv/`:
+- `sv_families_cons_<sim>_<cov>.fasta`: consensus sequences of the families.
+- `sv_families_tsd_<sim>_<cov>.txt`: length of the consensus, number of copies and TSD of every family.
 
 ## ORFs in SVs
 
 After extracting SVs, one can generate ORFs in long SVs with the following:
 ```bash
-features -path_project '${PATH_PROJECT}' -sv_orf
+features -path_project ${PATH_PROJECT} -sv_orf
 ```
 
 The output file `seq_sv_large_orfs.fasta` is located at `${PATH_PROJECT}/features/sv/`.
@@ -224,7 +174,7 @@ Meaning: `<SV_name>|ORF|<nt_start>|<nt_end>|<strand>|aaLEN|<aa_length>`
 
 To compare SVs against a specific set of sequences (for example, known transposons) run the following command:
 ```bash
-features -path_project '${PATH_PROJECT}' -sv_sim <sequences_of_interest.fasta>
+features -path_project ${PATH_PROJECT} -sv_sim <sequences_of_interest.fasta>
 ```
 
 The results will be generated in `${PATH_PROJECT}/features/sv/`.  
@@ -256,5 +206,3 @@ SVgr_1_id_0064|1336 KC806221.1  -       1336          3088           0.996257485
 SVgr_1_id_0064|1336 KJ825883.1  +       1336          2548           0.9977544910    0.5231554160
 
 ```
-
-
